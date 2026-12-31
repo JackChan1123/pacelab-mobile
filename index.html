@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1525" media="(prefers-color-scheme: dark)">
+  <title>PaceLab · 即場預測</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./vault.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
+    <defs>
+      <symbol id="horse" viewBox="0 0 100 86">
+        <path fill="currentColor" stroke="none" d="M6 44Q20 17 52 16L44 11Q59 10 68 14L75 2 76 16 85 8 82 23Q84 26 85 32L98 48 91 61 84 62 74 54Q65 54 56 47L57 55Q68 70 56 83H19Q44 74 45 54Q46 39 64 28Q39 30 25 58L1 61Q19 37 40 29Q21 32 6 44ZM33 43 10 50Q23 38 42 33ZM20 64 3 68 0 75Q16 73 20 64Z"/>
+        <path stroke="none" d="M69 29 80 30 75 34Z" fill="var(--eye,currentColor)"/>
+      </symbol>
+      <symbol id="padlock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v1.5"/></symbol>
+      <symbol id="refresh-mark" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/></symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+      <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    </defs>
+  </svg>
+
+  <main id="gate">
+    <div class="entry">
+      <div class="cover">
+        <svg viewBox="0 0 430 182" class="landscape" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <circle cx="343" cy="77" r="51" fill="#c5faff" opacity=".22"/>
+          <path fill="#8cdfea" opacity=".36" d="M0 148 90 114l46 3 18-8 21 4 43-20 42 4 48-22 26 6 9-4 25 9 54-38 14-3v141H0Z"/>
+          <path fill="#123aaa" opacity=".47" d="M0 164v-22l57-13 43 7 76-14 32 3 51-14 36 2 5-16 10-5 6 5 18 3 21-8 27 10 52-15v99H0Z"/>
+          <path fill="#e0f2ff" opacity=".58" d="M243 128v-16h5V97h5v15h5V92h7v8h5v-6h6v12h7v-8h5V79l4-8 4 8v18h7v-9h3v6h6v13h4V94h6V81h6v16h7V87h4V66l3-6 3 6v27h5V79h6v11h8V75h4v29h4V92h8v34Z"/>
+          <path fill="#112f8a" opacity=".64" d="M0 182v-37l83-5 68-7 51 6 49-9 54-24 31-7 45 6 49-36v113Z"/>
+          <g fill="none" stroke="#b3ecff" stroke-width="1">
+            <path opacity=".45" d="M-10 154C140 114 298 183 445 84M-10 161C140 121 298 196 445 88M-10 168C140 128 298 209 445 92M-10 175C140 135 298 222 445 96M-10 182C140 142 298 235 445 100"/>
+            <path opacity=".9" stroke-width="2" d="M-10 148C140 107 298 170 445 80"/>
+          </g>
+        </svg>
+        <div class="brand"><svg aria-hidden="true"><use href="#horse"/></svg><span>Pace<b>Lab</b></span></div>
+        <div class="private"><svg class="icon" aria-hidden="true"><use href="#padlock"/></svg>私人檢視</div>
+        <h1>即場預測</h1>
+        <p>香港賽馬 · 雙線比較</p>
+      </div>
+      <form id="unlock">
+        <label for="password">查看密碼</label>
+        <div class="field">
+          <svg class="icon" aria-hidden="true"><use href="#padlock"/></svg>
+          <input id="password" type="password" placeholder="輸入或貼上 24 字元密碼" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="unlock-note">
+          <button type="button" id="reveal" aria-label="顯示密碼" aria-pressed="false"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M2 12Q6 5 12 5t10 7q-4 7-10 7T2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg></button>
+        </div>
+        <div id="unlock-note" role="status" aria-live="polite"></div>
+        <button type="submit" id="unlock-button"><span>解鎖查看</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+        <p class="privacy">密碼只在此裝置解密資料。閒置 15 分鐘後自動鎖定。</p>
+        <noscript>請啟用 JavaScript 以解鎖。</noscript>
+      </form>
+    </div>
+  </main>
+
+  <div id="screen" hidden>
+    <header>
+      <div class="wrap bar">
+        <div class="brand"><svg aria-hidden="true"><use href="#horse"/></svg><span>Pace<b>Lab</b></span></div>
+        <button type="button" id="refresh" aria-label="重新整理"><span id="sync"></span><svg class="icon" aria-hidden="true"><use href="#refresh-mark"/></svg></button>
+        <button type="button" id="lock"><svg class="icon" aria-hidden="true"><use href="#padlock"/></svg>鎖定</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="meeting">
+        <div><h1 id="venue">即場預測</h1><div id="date"></div></div>
+        <button type="button" id="pool" aria-haspopup="dialog" aria-controls="pools"><span id="pool-name"></span><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+      </section>
+      <div id="notice" role="status" aria-live="polite" hidden></div>
+      <nav id="strip" aria-label="場次及關次"></nav>
+      <div id="empty" hidden></div>
+      <section id="event" aria-label="當前場次">
+        <div class="event-heading">
+          <div><h2 id="race-title"></h2><div id="track"></div></div>
+          <div id="post"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg><span></span></div>
+        </div>
+        <div id="pair"></div>
+        <div class="comparison">
+          <div class="section-top"><h2 id="list-label">雙線排名</h2><span id="verdict"></span></div>
+          <div id="rankings"></div>
+          <p id="legend"></p>
+        </div>
+      </section>
+      <footer><span id="stamp"></span><span>僅供研究參考</span></footer>
+    </main>
+  </div>
+
+  <template id="line">
+    <section class="pick">
+      <div class="pick-label"><h3></h3><span class="selection"></span></div>
+      <div class="leader"></div>
+      <strong class="probability"></strong>
+      <label class="choose">
+        <span></span>
+        <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+        <select></select>
+      </label>
+      <div class="seen"></div>
+    </section>
+  </template>
+
+  <dialog id="pools" aria-labelledby="pools-title">
+    <div class="sheet"><div class="section-top"><h2 id="pools-title">選擇彩池</h2><button type="button" id="dismiss" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></div><div id="pool-list"></div></div>
+  </dialog>
+</body>
+</html>
