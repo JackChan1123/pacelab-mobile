@@ -11,9 +11,17 @@
   <title>PaceLab · 即場預測</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./style.css">
-  <script defer src="./vault.js?rev=2"></script>
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?rev=3">
+  <link rel="stylesheet" href="./research.css?rev=3">
+  <link rel="stylesheet" href="./replay.css?rev=3">
+  <link rel="stylesheet" href="./sections.css?rev=3">
+  <link rel="stylesheet" href="./live-detail.css?rev=3">
+  <script defer src="./vault.js?rev=3"></script>
+  <script defer src="./research.js?rev=3"></script>
+  <script defer src="./replay.js?rev=3"></script>
+  <script defer src="./sections.js?rev=3"></script>
+  <script defer src="./live-detail.js?rev=3"></script>
+  <script defer src="./app.js?rev=3"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
@@ -73,11 +81,14 @@
       </div>
     </header>
     <main class="wrap">
+      <nav id="sections" aria-label="功能分頁"></nav>
+      <div id="live-view">
       <section class="meeting">
         <div><h1 id="venue">即場預測</h1><div id="date"></div></div>
         <button type="button" id="pool" aria-haspopup="dialog" aria-controls="pools"><span id="pool-name"></span><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
       </section>
       <div id="notice" role="status" aria-live="polite" hidden></div>
+      <div id="live-route" hidden><span id="live-count"></span><button id="live-follow" type="button" aria-pressed="true">跟隨下一場</button></div>
       <nav id="strip" aria-label="場次及關次"></nav>
       <div id="empty" hidden></div>
       <section id="event" aria-label="當前場次">
@@ -86,13 +97,47 @@
           <div id="post"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg><span></span></div>
         </div>
         <div id="pair"></div>
+        <div id="live-summary" hidden>
+          <div class="live-info"><div id="live-clocks"></div><button id="live-rank-button" aria-haspopup="dialog" type="button">比較排名 <span aria-hidden="true">↗</span></button></div>
+          <details id="live-guidance"><summary id="live-reason"></summary><div id="live-why"></div></details>
+        </div>
+        <div id="live-legs" hidden></div>
         <div class="comparison">
           <div class="section-top"><h2 id="list-label">雙線排名</h2><span id="verdict"></span></div>
+          <div id="live-tools" hidden>
+            <div id="live-modes" class="live-tabs" role="group" aria-label="表格內容">
+              <button type="button" data-live-mode="dual">雙線</button>
+              <button type="button" data-live-mode="price">賠率分析</button>
+              <button type="button" data-live-mode="models">模型比較</button>
+            </div>
+            <div id="live-model-lines" class="live-tabs" role="group" aria-label="比較模型線" hidden>
+              <button type="button" data-live-line="price">有賠率模型</button>
+              <button type="button" data-live-line="sport">無賠率模型</button>
+            </div>
+            <div id="live-filter">
+              <select id="live-member" aria-label="篩選馬號" hidden></select>
+              <input type="text" id="live-numbers" autocomplete="off" autocorrect="off" maxlength="26" placeholder="組合，例如 1 3 8" aria-label="指定組合馬號" hidden>
+              <button id="live-reset" type="button" hidden>清除</button>
+            </div>
+            <div id="live-sort-row">
+              <span id="live-size"></span>
+              <select id="live-sort" aria-label="排序欄位"></select>
+              <button type="button" id="live-dir" aria-label="切換排序方向">↓</button>
+            </div>
+            <div id="live-loading" role="status" aria-live="polite" hidden></div>
+          </div>
           <div id="rankings"></div>
+          <div id="live-pages" hidden>
+            <button id="live-prev" type="button">上頁</button>
+            <label>第 <select id="live-page" aria-label="跳至指定頁"></select> 頁</label>
+            <button id="live-next" type="button">下頁</button>
+          </div>
           <p id="legend"></p>
         </div>
       </section>
       <footer><span id="stamp"></span><span>僅供研究參考</span></footer>
+      </div>
+      <div id="more-view" hidden></div>
     </main>
   </div>
 
@@ -107,8 +152,17 @@
         <select></select>
       </label>
       <div class="seen"></div>
+      <div class="live-metric"></div>
     </section>
   </template>
+
+  <dialog id="live-ranking" aria-labelledby="live-rank-title">
+    <div class="sheet"><div class="section-top"><h2 id="live-rank-title">同場回測</h2><button type="button" id="live-rank-close">關閉</button></div>
+      <div class="live-tabs" role="group" aria-label="回測模型線"><button data-live-rank="price" type="button">有賠率</button><button data-live-rank="sport" type="button">無賠率</button></div>
+      <div id="live-rank-body"></div>
+      <p>按同一批合資格賽事的平均負對數似然（NLL）排序，愈低愈好。自動模式順延至有資料的模型。兩線樣本不同，分數不宜直接比較。過往成績不能保證回報。</p>
+    </div>
+  </dialog>
 
   <dialog id="pools" aria-labelledby="pools-title">
     <div class="sheet"><div class="section-top"><h2 id="pools-title">選擇彩池</h2><button type="button" id="dismiss" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button></div><div id="pool-list"></div></div>

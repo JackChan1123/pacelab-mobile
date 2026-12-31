@@ -1,0 +1,119 @@
+/* A blue column always tracks the market line and a green column tracks
+   the independent line. Keep the ticket visible on wide comparison grids. */
+#live-route,.live-info,.live-leg-head,#live-pages,#live-filter,#live-sort-row {
+  display:flex; align-items:center; gap:8px; justify-content:space-between;
+}
+#live-route {font-size:12px; color:var(--muted); margin:-4px 0 3px}
+#live-follow,#live-rank-button,#live-rank-close,.live-leg-head button {
+  color:var(--blue); font-size:13px; font-weight:600; flex:none; min-height:40px;
+}
+#live-follow {font-size:12px}
+#live-follow:before {content:""; width:8px; height:8px; border:1px solid; border-radius:50%}
+#live-follow[aria-pressed=true]:before {background:currentColor; box-shadow:inset 0 0 0 1px var(--paper)}
+#live-follow[aria-pressed=false] {color:var(--muted)}
+#strip button {padding-inline:9px; position:relative}
+#strip button small {font-size:11px; font-weight:580; white-space:nowrap}
+#strip button span+small {margin-top:3px}
+#strip .strip-price {color:var(--blue)}
+#strip .strip-sport {color:var(--sport)}
+#strip button[aria-pressed=true] .strip-price {color:#fff}
+#strip button[aria-pressed=true] .strip-sport {color:#aaffdd}
+#strip .live-diff:before {content:""; position:absolute; width:6px; height:6px; border-radius:50%; background:#e19735; right:6px; top:8px}
+.live-metric {font-size:11px; font-weight:500; color:#f2faff; display:flex; flex-direction:column; line-height:1.55}
+.live-metric:not(:empty) {margin-top:3px}
+.live-info {color:var(--muted); font-size:12px; padding:4px 1px 2px}
+#live-guidance {border:1px solid var(--edge); border-radius:13px; background:var(--surface)}
+#live-reason {cursor:pointer; padding:10px 12px; display:flex; list-style:none; gap:8px; font-size:13px; align-items:center}
+#live-reason::-webkit-details-marker {display:none}
+#live-reason:after {content:""; width:7px; height:7px; border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); margin:-4px 3px 0 auto; flex:none}
+#live-guidance[open] #live-reason:after {transform:rotate(225deg); margin-top:4px}
+#live-reason b {flex:none; color:var(--muted); padding:3px 8px; background:var(--paper); border-radius:8px; font-size:12px}
+#live-guidance.has-candidate b {background:var(--light); color:var(--blue)}
+#live-why,#live-ranking p,.live-no-match,#live-loading {font-size:13px; line-height:1.65; color:var(--muted)}
+#live-why {padding:0 12px 14px}
+#live-why p+p {margin-top:6px}
+#live-ranking p {padding:12px 1px}
+.live-tabs {display:flex; background:var(--paper); padding:3px; border-radius:11px; gap:2px}
+.live-tabs button {border-radius:9px; color:var(--muted); font-size:14px; font-weight:600; flex:1; min-height:38px}
+.live-tabs button[aria-pressed=true] {color:var(--blue); background:var(--surface); box-shadow:var(--shadow)}
+.live-tabs button[aria-pressed=true]:is([data-live-line=sport],[data-live-rank=sport]) {color:var(--sport)}
+#live-view button:disabled {cursor:default; opacity:.45}
+#live-ranking .section-top {margin-bottom:8px}
+#live-rank-body :is(th,td) {padding:10px 6px; color:inherit; font-size:13px; vertical-align:top}
+#live-rank-body :is(th,td):first-child {width:14%; color:var(--muted)}
+#live-rank-body :is(th,td):nth-child(2) {width:56%; text-align:left}
+#live-rank-body small {margin:0 0 0 5px; font-size:11px}
+#live-rank-body .in-use {color:var(--blue); background:var(--light)}
+#live-rank-body .in-use small {color:inherit}
+#live-tools {padding-inline:12px}
+#live-model-lines,#live-filter {margin-top:8px}
+#live-filter {gap:6px}
+#live-filter input,#live-tools select,#live-page {
+  padding:4px 6px; min-height:40px; font-size:16px; min-width:0; color:var(--ink);
+  border:1px solid var(--edge); border-radius:9px; background:var(--surface);
+}
+#live-filter input {flex:1; width:0}
+#live-filter input[aria-invalid=true] {border-color:var(--warn)}
+#live-numbers::placeholder {font-size:13px}
+#live-member {width:36%}
+#live-filter button,#live-pages button,#live-dir {color:var(--blue); font-size:14px; font-weight:600; min-width:36px}
+#live-sort-row {margin-block:8px; gap:5px}
+#live-size {font-size:13px; font-weight:550; color:var(--muted); margin-right:auto}
+#live-sort {width:43%; max-width:230px; text-overflow:ellipsis}
+#live-dir {background:var(--wash); border:1px solid var(--edge); min-height:40px; width:40px; font-weight:bold; font-size:18px; border-radius:9px}
+#live-loading {padding:0 0 7px; font-size:12px}
+.live-no-match {padding:13px; color:var(--warn)}
+#live-pages {justify-content:space-evenly; padding:7px 10px; font-size:13px; border-top:1px solid var(--edge)}
+#live-page {margin-inline:4px}
+#rankings {overflow:auto; max-height:min(70vh,710px); max-height:min(70svh,710px); scrollbar-width:thin; scroll-margin-top:72px}
+#rankings table {table-layout:auto; border-collapse:separate; border-spacing:0}
+#rankings :is(th,td) {font-size:13px; white-space:nowrap; color:var(--ink); padding-inline:8px; background:var(--surface)}
+#rankings th {position:sticky; top:0; z-index:2; background:var(--wash); color:var(--muted); font-size:12px}
+#rankings th button {min-height:42px; padding-block:5px; white-space:normal; line-height:1.35; min-width:58px}
+#rankings.models th button {max-width:135px; min-width:110px; margin-left:auto}
+#rankings :is(td,th):first-child {position:sticky; left:0; z-index:1; padding-left:12px; width:30%; box-shadow:1px 0 var(--edge)}
+#rankings th:first-child {z-index:3}
+#rankings th:first-child button {justify-content:flex-start; min-width:0; margin:0}
+#rankings :is(th,td):last-child {padding-right:12px}
+#rankings :is(td,th).price {color:var(--blue)}
+#rankings :is(td,th).sport,#rankings .live-positive {color:var(--sport)}
+#rankings .top.price {background:var(--light)}
+#rankings .top.sport {background:color-mix(in srgb,var(--sport) 10%,var(--surface))}
+#rankings td small {font-size:12px; min-width:20px; margin-right:5px}
+#rankings td .horse {max-width:none}
+#rankings .live-members {font-size:11px; margin-top:2px; font-weight:450; white-space:normal; min-width:95px; max-width:136px; color:var(--muted)}
+#rankings .leg {font-size:13px; gap:3px}
+.live-leg-head {margin:8px 0 4px; font-size:14px}
+.live-leg-grid {display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))}
+.live-leg-grid article {background:var(--surface); border:1px solid var(--edge); border-radius:15px; padding:13px; box-shadow:var(--shadow)}
+.live-leg-grid h3 {display:flex; align-items:center; justify-content:space-between; margin-bottom:8px}
+.live-leg-grid time {color:var(--muted); font-size:13px}
+.live-leg-price,.live-leg-sport {display:flex; gap:1px 10px; align-items:baseline; flex-wrap:wrap; font-size:13px; margin:6px 0; color:var(--blue)}
+.live-leg-sport {color:var(--sport)}
+.live-leg-grid strong {margin-left:auto; font-size:15px}
+.live-leg-grid small {width:100%; font-size:12px; color:var(--muted)}
+.live-runners {margin-top:12px; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px}
+.live-runners button {font-size:14px; border-radius:8px; min-height:39px; background:var(--wash); font-weight:580}
+.live-runners button[aria-pressed=true] {background:#2457d9; color:white}
+@media(max-width:420px) {
+  #rankings.dual:not(.grouped) :is(th,td) {padding-inline:5px}
+  #rankings.dual:not(.grouped) :is(th,td):first-child {padding-inline:9px}
+  #rankings.dual:not(.grouped) th button {min-width:48px}
+}
+@media(max-width:360px) {
+  #rankings :is(th,td),#live-route,#live-follow {font-size:12px}
+  #live-tools {padding-inline:9px}
+  #live-size {font-size:12px}
+  #rankings td small {margin-right:4px}
+  #live-clocks {font-size:11px}
+}
+@media(min-width:600px) {
+  .live-metric,#strip button small,#live-route,#live-follow,.live-info {font-size:13px}
+  #live-tools {padding-inline:19px}
+  #rankings :is(th,td),#live-reason {font-size:15px; padding-inline:14px}
+  #rankings :is(th,td):first-child {padding-left:19px}
+  #rankings :is(th,td):last-child {padding-right:19px}
+  #rankings .live-members {font-size:12px; max-width:220px}
+  #rankings .leg {font-size:15px}
+  #live-size {font-size:14px}
+}

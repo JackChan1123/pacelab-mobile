@@ -29,10 +29,15 @@
   const eventId = event => event.legs.join('-');
   const raceName = event => event.legs.map(n=>'R'+n).join(' · ');
   const now = () => Date.now()/1000;
-  const idle = 15*60*1000, cadence = 25000;
-  let snapshot=null, selected='WIN', current='', sorting='price', model={price:'',sport:''};
+  const idle = 15*60*1000;
+  function cadence(t) {
+    let lead=Infinity;
+    for (const race of races.values()) if (race.post>t) lead=Math.min(lead,race.post-t);
+    return lead<=615?3000:lead<=4500?10000:25000;
+  }
+  let snapshot=null, selected='WIN', current='', model={price:'',sport:''};
   let generation=0, busy=false, lastActivity=0, lastFetch=0, boundary=0, warning='';
-  let races=new Map();
+  let races=new Map(), follow=true;
   function showingPassword(show) {
     $('#password').type=show?'text':'password';
     $('#reveal').setAttribute('aria-pressed',String(show));
@@ -51,19 +56,22 @@
     $('#screen').hidden=true;
     if ($('#pools').open) $('#pools').close();
     window.vault?.lock();
+    window.liveDetail?.clear();
+    window.mobileSections?.clear();
     snapshot=null;
     races.clear();
     current=warning='';
+    follow=true;
     selected='WIN';
     model={price:'',sport:''};
-    sorting='price';
     boundary=0;
-    for (const key of ['sync','venue','date','notice','strip','pool-name','pool-list','empty','race-title','track',
+    for (const key of ['live-count','sync','venue','date','notice','strip','pool-name','pool-list','empty','race-title','track',
                         'post span','pair','list-label','verdict','rankings','legend','stamp']) $('#'+key).replaceChildren();
     showingPassword(false);
     loading(false);
     $('#password').value='';
     $('#unlock-note').textContent=note;
+    $('#live-route').hidden=true;
     $('#gate').hidden=false;
   }
   function notice() {
@@ -81,6 +89,7 @@
   async function retrieve(first) {
     if (busy || (!first && (!snapshot || expired()))) return;
     const token=generation;
+    lastFetch=Date.now();
     let request;
     try {
       if (!window.vault) throw new Error('未能載入解鎖功能，請重新載入頁面。');
@@ -93,15 +102,20 @@
       loading(true);
       const d=await request;
       if (token!==generation || expired()) return;
+      if (!first && snapshot.published>d.published) return;
       if (first || snapshot.published!==d.published) {
-        if (d.date!==snapshot?.date || d.venue!==snapshot?.venue) current='';
+        if (d.date!==snapshot?.date || d.venue!==snapshot?.venue) {
+          current='';
+          follow=true;
+        }
         snapshot=d;
         races=new Map(d.races.map(r=>[r.no,r]));
         if (first) lastActivity=Date.now();
         warning='';
         $('#gate').hidden=true;
         $('#screen').hidden=false;
-        render(true);
+        window.mobileSections?.update(snapshot);
+        render(first);
         if (first) window.scrollTo(0,0);
       } else {
         warning='';
@@ -116,10 +130,7 @@
         notice();
       }
     } finally {
-      if (token===generation) {
-        loading(false);
-        lastFetch=Date.now();
-      }
+      if (token===generation) loading(false);
     }
   }
   function choosePool(key) {
@@ -168,10 +179,21 @@
       });
     }
   }
+  function fresh(data,t) {
+    return data.until>t && data.at>0 && data.at<=t+5 && snapshot?.published<=t+5 && snapshot?.next+90>t;
+  }
   function lineView(event,line,t) {
     const data=event[line], key=model[line]||data.auto;
     const names=snapshot.labels[line];
-    const card=$('#line').content.firstElementChild.cloneNode(true);
+    let card=$('#pair .pick.'+line);
+    if (!card) {
+      card=$('#line').content.firstElementChild.cloneNode(true);
+      $('#pair').append(card);
+    }
+    card.classList.remove('waiting');
+    card.querySelector('.leader').replaceChildren();
+    card.querySelector('.probability').textContent='';
+    card.querySelector('.live-metric').textContent='';
     card.classList.add(line);
     card.querySelector('h3').textContent=labels[line];
     card.querySelector('.selection').textContent=model[line]?'手動':'自動';
@@ -179,21 +201,26 @@
     const control=card.querySelector('select');
     const selectedName=names[key]||'等待模型';
     control.setAttribute('aria-label',labels[line]+'模型');
-    control.append(new Option('自動'+(data.auto?' · '+names[data.auto]:''),''));
-    for (const [id,name] of Object.entries(names)) {
-      const unavailable=!data.picks[id]?.length;
-      const option=new Option(name+(unavailable?' · 暫缺':''),id);
-      option.disabled=unavailable;
-      control.append(option);
+    const signature=JSON.stringify([data.auto,Object.keys(data.picks),names]);
+    if (control.dataset.options!==signature) {
+      control.dataset.options=signature;
+      control.replaceChildren();
+      control.append(new Option('自動'+(data.auto?' · '+names[data.auto]:''),''));
+      for (const [id,name] of Object.entries(names)) {
+        const unavailable=!data.picks[id]?.length;
+        const option=new Option(name+(unavailable?' · 暫缺':''),id);
+        option.disabled=unavailable;
+        control.append(option);
+      }
     }
-    control.value=model[line];
+    if (control.value!==model[line]) control.value=model[line];
     card.querySelector('.choose span').textContent=selectedName;
     control.onchange=()=>{
       model[line]=control.value;
       render(false);
     };
     const stale=data.until>0 && !(t<data.until);
-    const valid=data.until>t && data.at>0 && data.at<=t+5 && snapshot.published<=t+5 && snapshot.next+90>t;
+    const valid=fresh(data,t);
     const rows=(valid && data.picks[key])||[];
     if (rows.length) {
       ticket(pick,rows[0][0],event);
@@ -210,55 +237,20 @@
     const time=data.at?(line==='price'?'取盤 ':'排位 ')+clock(data.at,true):'';
     const message=rows.length&&(!model[line] || data.message==='往績更新中')?data.message:'';
     card.querySelector('.seen').textContent=[time,message].filter(Boolean).join(' · ');
-    $('#pair').append(card);
     return rows;
   }
-  function table(event,results) {
-    const multi=event.legs.length>1;
-    const price=results.price, sport=results.sport;
-    const box=$('#rankings');
-    box.replaceChildren();
-    const visible=price.length||sport.length;
-    $('.comparison').hidden=!visible;
-    if (!visible) return;
-    const same=price[0]?.[0]===sport[0]?.[0];
-    const both=price.length && sport.length;
-    $('#verdict').textContent=both?(same?'首選相同':'首選不同'):'僅一線可用';
-    $('#verdict').classList.toggle('diff',!!both&&!same);
-    $('#list-label').textContent=singleHorse()?'逐馬機率':'組合排名';
-    const table=el('table');
-    table.setAttribute('aria-label',$('#list-label').textContent);
-    const first=results[sorting].length?sorting:price.length?'price':'sport';
-    const other=first==='price'?'sport':'price';
-    const head=table.createTHead().insertRow();
-    head.append(el('th',singleHorse()?'馬號及馬名':multi?'各關馬號':rules[selected]));
-    const values={price:new Map(price),sport:new Map(sport)};
+  function eventLeaders(event,t) {
+    const picks={};
     for (const line of Object.keys(labels)) {
-      const th=el('th');
-      th.setAttribute('aria-sort',first===line?'descending':'none');
-      const button=el('button',labels[line]+(first===line?' ↓':''));
-      button.setAttribute('aria-label','按'+labels[line]+'機率排序');
-      button.disabled=!results[line].length;
-      button.onclick=()=>{sorting=line;tableView();};
-      th.append(button);
-      head.append(th);
+      const d=event[line];
+      if (!fresh(d,t)) continue;
+      boundary=Math.min(boundary,d.until);
+      picks[line]=d.picks[model[line]||d.auto]?.[0];
     }
-    function tableView() { render(false); }
-    const body=table.createTBody();
-    // Preserve each supplied list's order. Never manufacture a missing probability.
-    const keys=new Set([...values[first].keys(),...values[other].keys()]);
-    for (const key of keys) {
-      const row=body.insertRow();
-      ticket(row.insertCell(),key,event);
-      for (const line of Object.keys(labels)) {
-        const cell=row.insertCell();
-        cell.textContent=probability(values[line].get(key));
-        if (key===results[line][0]?.[0]) cell.className='top '+line;
-      }
-    }
-    box.append(table);
-    $('#legend').textContent='點選欄名切換排序。'+(singleHorse()?'底色標示各線首選。':
-      '合併兩線各自前 '+(multi?'5':'10')+' 名。「—」表示未列入該線資料。');
+    return picks;
+  }
+  function compactTicket(key) {
+    return key?.replace(/ +/g,'')||'—';
   }
   function render(centre) {
     const d=snapshot, t=now();
@@ -275,49 +267,77 @@
     const stale=t>=d.next+90 || d.published>t+5;
     boundary=stale ? Infinity : d.next+90;
     const events=stale?[]:pool.events.filter(e=>e.legs.length && e.legs.every(n=>races.get(n)?.post>t));
-    const active=events.find(e=>eventId(e)===current)||events[0];
+    const chosen=events.find(e=>eventId(e)===current);
+    if (!chosen) follow=true;
+    const active=follow?events[0]:chosen;
     const strip=$('#strip');
     const scroll=strip.scrollLeft;
     strip.replaceChildren();
-    $('#pair').replaceChildren();
-    $('#rankings').replaceChildren();
+    $('#live-route').hidden=!active;
     $('#empty').hidden=!!active;
     $('#event').hidden=!active;
     $('#strip').hidden=!active;
     if (!active) {
+      window.liveDetail.clear();
+      for (const id of ['pair','rankings','verdict','legend','race-title','track','post span','live-count']) $('#'+id).replaceChildren();
       $('#empty').replaceChildren(el('h2',stale?'等待有效更新':'暫無可查看場次'),
         el('p',stale?'請確認本機正在運行，稍後重新整理。':d.message||'請查看其他彩池，或等候新場次。'));
       return;
     }
     const moved=eventId(active)!==current;
     current=eventId(active);
+    const multi=active.legs.length>1;
+    let priceCount=0,sportCount=0,disagree=0;
     for (const event of events) {
       const post=races.get(event.legs[0]).post;
       boundary=Math.min(boundary,post);
       const button=el('button');
       button.setAttribute('aria-pressed',String(active===event));
       button.append(el('b',raceName(event)),el('span',clock(post)));
-      button.onclick=()=>{current=eventId(event);render(true);};
+      const picks=eventLeaders(event,t);
+      if (picks.price) priceCount++;
+      if (picks.sport) sportCount++;
+      if (picks.price&&picks.sport&&picks.price[0]!==picks.sport[0]) {
+        disagree++;
+        button.classList.add('live-diff');
+      }
+      if (!multi) {
+        for (const key of Object.keys(labels)) {
+          const title=compactTicket(picks[key]?.[0]);
+          const text=singleHorse() ? races.get(event.legs[0])?.horses[title]||title : title;
+          const item=el('small',text,'strip-'+key);
+          item.title=labels[key]+' · '+text+(picks[key]?' '+probability(picks[key][1]):'');
+          button.append(item);
+        }
+      }
+      button.onclick=()=>{follow=false;current=eventId(event);render(true);};
       strip.append(button);
     }
+    $('#live-count').textContent='有賠率 '+priceCount+' · 無賠率 '+sportCount+(disagree?' · 分歧 '+disagree:'');
+    $('#live-follow').setAttribute('aria-pressed',String(follow));
     const target=strip.querySelector('[aria-pressed=true]');
     if (centre||moved) {
       const offset=target.getBoundingClientRect().left-strip.getBoundingClientRect().left;
-      strip.scrollLeft=offset-(strip.clientWidth-target.offsetWidth)/2;
+      strip.scrollLeft+=offset-(strip.clientWidth-target.offsetWidth)/2;
     } else strip.scrollLeft=scroll;
-    const multi=active.legs.length>1;
     const race=races.get(active.legs[0]);
+    for (const span of [120,900]) if (race.post-span>t) boundary=Math.min(boundary,race.post-span);
     $('#race-title').textContent=multi?raceName(active):'第 '+race.no+' 場　'+race.name;
     $('#track').textContent=multi?pool.name+' · '+rules[selected]:race.track;
     $('#post span').textContent=(multi?'首關 ':'')+clock(race.post);
     const results={};
     for (const line of Object.keys(labels)) results[line]=lineView(active,line,t);
-    table(active,results);
+    window.liveDetail.update({
+      snapshot:d,races,event:active,results,selected,
+      rule:rules[selected], single:singleHorse(), multi, model:{...model},
+      dateTag,clock,probability, ticket, fresh, el, refresh:()=>render(false)
+    });
   }
   const hkToday=()=>instant(now()).slice(0,10);
   $('#unlock').onsubmit=e=>{e.preventDefault();retrieve(true);};
   $('#reveal').onclick=()=>showingPassword($('#password').type==='password');
   $('#lock').onclick=()=>lock();
+  $('#live-follow').onclick=()=>{follow=true;render(true);};
   $('#refresh').onclick=()=>retrieve(false);
   $('#pool').onclick=()=>{poolList();$('#pools').showModal();};
   $('#dismiss').onclick=()=>$('#pools').close();
@@ -328,6 +348,7 @@
     },{passive:true,capture:true});
   }
   window.addEventListener('pagehide',()=>lock());
+  window.addEventListener('pace-show-live',()=>{if(snapshot && !expired()) render(false);});
   document.addEventListener('visibilitychange',()=>{
     if (!document.hidden && snapshot && !expired()) {
       render(false);
@@ -335,8 +356,9 @@
     }
   });
   setInterval(()=>{
-    if (!snapshot || expired() || document.hidden) return;
-    if (now()>=boundary) render(false);
-    if (!busy && Date.now()-lastFetch>=cadence) retrieve(false);
+    if (!snapshot || expired()) return;
+    const t=now();
+    if (t>=boundary) render(false);
+    if (!document.hidden && !busy && Date.now()-lastFetch>=cadence(t)) retrieve(false);
   },1000);
 })();

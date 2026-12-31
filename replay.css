@@ -1,0 +1,72 @@
+.pace-replay {min-width:0; padding:0 0 8px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+.pace-replay :is(h2,h3,p) {margin:0}
+.pace-replay button {min-height:44px; color:inherit; border:none; cursor:pointer}
+.pace-replay :is(button:disabled,option:disabled) {cursor:default; opacity:.5}
+.pace-replay :is(button,select,summary):focus-visible {outline:3px solid var(--blue); outline-offset:1px}
+.pace-replay .pr-title,.pace-replay .pr-heading,.pace-replay .pr-summary {display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+.pace-replay .pr-title {justify-content:space-between}
+.pace-replay .pr-title h2 {font-size:21px; letter-spacing:-.4px}
+.pace-replay .pr-title p,.pace-replay .pr-heading small,.pace-replay .pr-summary span,.pace-replay .pr-footer {font-size:12px; color:var(--muted)}
+.pace-replay .pr-strip {display:flex; padding:4px 2px; gap:7px; margin:9px 0 12px; overflow:auto; scrollbar-width:none; overscroll-behavior-x:contain}
+.pace-replay .pr-strip button {flex:1 0 auto; min-width:66px; flex-direction:column; gap:0; padding:5px 8px; background:var(--surface); border-radius:12px; border:1px solid var(--edge)}
+.pace-replay .pr-strip small {font-size:11px; color:var(--muted)}
+.pace-replay .pr-strip button[aria-pressed=true] {background:#2356e8; color:white; border-color:transparent}
+.pace-replay .pr-strip button[aria-pressed=true] small {color:#eff4ff}
+.pace-replay .pr-heading {scroll-margin-top:135px}
+.pace-replay .pr-heading h3 {flex:1 1 auto; font-size:16px}
+.pace-replay .pr-heading b {background:var(--light); color:var(--blue); padding:4px 7px; border-radius:7px; font-size:12px}
+.pace-replay .pr-heading .pr-rebuilt,.pace-replay .pr-gap b {background:var(--amber); color:var(--warn)}
+.pace-replay .pr-filters {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:10px; gap:10px}
+.pace-replay .pr-segments {grid-column:1/-1; display:grid; gap:7px; grid-template-columns:1.25fr 1fr}
+.pace-replay .pr-segment {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px; padding:3px; border-radius:12px; background:var(--surface); border:1px solid var(--edge)}
+.pace-replay .pr-segment button {background:none; color:var(--muted); font-size:12px; padding:0 3px; font-weight:600; line-height:1.35; border-radius:9px}
+.pace-replay .pr-segment button[aria-pressed=true] {background:var(--light); color:var(--blue)}
+.pace-replay .pr-field {display:grid; grid-template-columns:minmax(0,1fr); gap:4px}
+.pace-replay .pr-field span {font-size:12px; color:var(--muted); font-weight:600}
+.pace-replay .pr-field select {background:var(--surface); width:100%; min-width:0; font-size:14px; padding:8px 6px; border:1px solid var(--edge); border-radius:10px; min-height:44px; text-overflow:ellipsis}
+.pace-replay .pr-snapshot {margin:12px 0 18px; padding:12px 14px; background:var(--light); border-radius:13px; color:var(--blue); display:flex; align-items:baseline; gap:3px 10px; flex-wrap:wrap; font-size:12px}
+.pace-replay .pr-snapshot b {font-size:14px; font-weight:700}
+.pace-replay .pr-snapshot p {line-height:1.55; width:100%; color:var(--ink)}
+.pace-replay .pr-summary {justify-content:space-between; margin:0 2px 9px}
+.pace-replay .pr-summary h3 {font-size:16px}
+.pace-replay .pr-cards {display:grid; grid-template-columns:minmax(0,1fr); gap:10px}
+.pace-replay .pr-item,.pace-replay .pr-log,.pace-replay .pr-method,.pace-replay .pr-empty {border:1px solid var(--edge); background:var(--surface); border-radius:15px; min-width:0; padding:14px; box-shadow:var(--shadow)}
+.pace-replay .pr-lead {display:grid; grid-template-columns:max-content minmax(0,1fr) auto; gap:10px; align-items:baseline}
+.pace-replay .pr-lead h3 {font-weight:650; color:var(--muted); font-size:13px}
+.pace-replay .pr-lead b {font-size:16px; white-space:pre-line}
+.pace-replay .pr-lead strong {font-size:17px; color:var(--blue); letter-spacing:-.35px}
+.pace-replay .pr-names {font-size:13px; color:var(--muted); margin-top:2px}
+.pace-replay .pr-prices {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:11px 0; background:var(--wash); border-radius:10px; padding:7px 0}
+.pace-replay .pr-prices div {display:grid; align-content:start; padding-inline:10px; gap:2px}
+.pace-replay .pr-prices div + div {border-left:1px solid var(--edge)}
+.pace-replay .pr-prices b {font-size:14px; font-weight:650}
+.pace-replay .pr-prices span {font-size:11px; color:var(--muted)}
+.pace-replay .pr-decision {display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; font-size:12px; color:var(--muted)}
+.pace-replay .pr-decision b {font-weight:650; border-radius:6px; padding:3px 6px; background:var(--wash)}
+.pace-replay .pr-found b {color:var(--blue); background:var(--light)}
+.pace-replay .pr-gap b {background:var(--amber)}
+.pace-replay .pr-sport {display:grid; gap:4px; grid-template-columns:1fr auto; color:var(--sport); padding-top:10px; margin-top:10px; border-top:1px solid var(--edge)}
+.pace-replay .pr-sport span {font-size:12px; grid-column:1/-1}
+.pace-replay .pr-log {margin-top:15px}
+.pace-replay .pr-log h3 {font-size:15px}
+.pace-replay .pr-log p,.pace-replay .pr-note,.pace-replay .pr-method p {font-size:13px; color:var(--muted); margin-top:7px; line-height:1.6}
+.pace-replay .pr-log button {display:grid; gap:8px; grid-template-columns:auto 1fr auto; font-size:13px; text-align:left; width:100%; padding:8px 0; border-top:1px solid var(--edge)}
+.pace-replay .pr-log button:first-of-type {margin-top:10px}
+.pace-replay .pr-log button b {color:var(--blue)}
+.pace-replay .pr-method {margin-top:12px; padding-block:6px}
+.pace-replay .pr-method summary {cursor:pointer; min-height:44px; padding-block:11px; font-size:14px; font-weight:650}
+.pace-replay .pr-method p:last-child {margin-bottom:8px}
+.pace-replay .pr-footer {margin-top:12px; text-align:center}
+@media(max-width:365px){
+  .pace-replay .pr-segments,.pace-replay .pr-filters {grid-template-columns:minmax(0,1fr)}
+  .pace-replay .pr-item {padding:12px}
+  .pace-replay .pr-prices div {padding-inline:7px}
+  .pace-replay .pr-field {grid-template-columns:84px 1fr; align-items:center}
+}
+@media(min-width:640px){
+  .pace-replay .pr-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pace-replay .pr-segment button {font-size:14px}
+  .pace-replay .pr-field select {font-size:16px}
+  .pace-replay .pr-title h2 {font-size:24px}
+  .pace-replay .pr-snapshot {font-size:14px}
+}

@@ -1,0 +1,17 @@
+#sections {
+  display:grid;grid-template-columns:repeat(3,1fr);gap:3px;
+  margin-top:12px;padding:3px;border-radius:13px;
+  background:color-mix(in srgb,var(--edge) 72%,var(--paper));
+}
+#sections button {
+  font-size:clamp(13px,3.7vw,15px);font-weight:600;color:var(--muted);
+  min-height:38px;border-radius:10px;white-space:nowrap;
+}
+#sections [aria-pressed=true] {color:var(--blue);background:var(--surface);box-shadow:0 1px 4px #102d5a1c}
+#more-view {min-width:0;padding-bottom:max(30px,env(safe-area-inset-bottom))}
+.archive-title,.archive-message {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.archive-title {margin:18px 0 14px}
+.archive-title h1 {font-size:22px;font-weight:720;letter-spacing:-.5px}
+.archive-title select {max-width:100%;height:40px;border:1px solid var(--edge);border-radius:10px;padding:0 10px;background:var(--surface);font-size:14px}
+.archive-message {background:var(--surface);color:var(--muted);border-radius:14px;padding:20px 14px;font-size:14px}
+.archive-message button {color:var(--blue);font-weight:650;padding:0 12px}
