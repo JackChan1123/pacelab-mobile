@@ -39,7 +39,9 @@ window.vault = (() => {
     if(!window.isSecureContext||!crypto.subtle||typeof DecompressionStream==='undefined')
       throw new Error('請用新版 Safari 或 Chrome 以 HTTPS 開啟。');
     const current=active;
-    const stamp=decoder.decode(await read('latest?v='+Math.floor(Date.now()/10000),128,epoch)).trim();
+    // Rotate the index path every 15s. A path recurs after 12 minutes,
+    // comfortably outside the CDN's five-minute cache window.
+    const stamp=decoder.decode(await read('tick-'+(Math.floor(Date.now()/15000)%48),128,epoch)).trim();
     if(!/^[0-9a-f]{64}$/.test(stamp))throw new Error(invalid);
     if(current?.stamp===stamp)return current.snapshot;
     const blob=await read(stamp+'.bin',4000000,epoch);
