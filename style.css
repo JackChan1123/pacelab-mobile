@@ -62,6 +62,9 @@ h3 {font-size:14px; font-weight:640}
 #unlock-button {margin:20px 0 16px; width:100%; background:#2356e8; border-radius:12px; min-height:49px; font-weight:650; color:white; box-shadow:0 4px 12px #174ddb24; gap:9px}
 #unlock-button:disabled {opacity:.75}
 .privacy {font-size:12px; color:var(--muted); text-align:center; text-wrap:balance; line-height:1.65}
+.password-help {margin-top:6px; color:var(--muted); font-size:13px; line-height:1.65}
+.password-help summary {color:var(--blue); cursor:pointer; text-align:center; padding:10px 0; font-weight:600}
+.password-help p+p {margin-top:8px}
 .wrap {width:min(100%,980px); margin:auto; padding-inline:max(var(--inset),env(safe-area-inset-left)) max(var(--inset),env(safe-area-inset-right))}
 header {padding-top:env(safe-area-inset-top); position:sticky; top:0; z-index:4; background:var(--surface); border-bottom:1px solid var(--edge)}
 .bar,.meeting,.event-heading,.section-top,.pick-label,footer {display:flex; justify-content:space-between; align-items:center; gap:10px}

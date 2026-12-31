@@ -124,7 +124,7 @@
     } catch (err) {
       if (token!==generation) return;
       const message=err instanceof Error ? err.message : '載入失敗，請稍後重試。';
-      if (first) lock(message);
+      if (first || err?.code==='KEY_CHANGED') lock(message);
       else {
         warning=message;
         notice();

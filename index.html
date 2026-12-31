@@ -11,17 +11,17 @@
   <title>PaceLab · 即場預測</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./style.css?rev=3">
-  <link rel="stylesheet" href="./research.css?rev=3">
-  <link rel="stylesheet" href="./replay.css?rev=3">
-  <link rel="stylesheet" href="./sections.css?rev=3">
-  <link rel="stylesheet" href="./live-detail.css?rev=3">
-  <script defer src="./vault.js?rev=3"></script>
-  <script defer src="./research.js?rev=3"></script>
-  <script defer src="./replay.js?rev=3"></script>
-  <script defer src="./sections.js?rev=3"></script>
-  <script defer src="./live-detail.js?rev=3"></script>
-  <script defer src="./app.js?rev=3"></script>
+  <link rel="stylesheet" href="./style.css?rev=4">
+  <link rel="stylesheet" href="./research.css?rev=4">
+  <link rel="stylesheet" href="./replay.css?rev=4">
+  <link rel="stylesheet" href="./sections.css?rev=4">
+  <link rel="stylesheet" href="./live-detail.css?rev=4">
+  <script defer src="./vault.js?rev=4"></script>
+  <script defer src="./research.js?rev=4"></script>
+  <script defer src="./replay.js?rev=4"></script>
+  <script defer src="./sections.js?rev=4"></script>
+  <script defer src="./live-detail.js?rev=4"></script>
+  <script defer src="./app.js?rev=4"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
@@ -61,12 +61,17 @@
         <label for="password">查看密碼</label>
         <div class="field">
           <svg class="icon" aria-hidden="true"><use href="#padlock"/></svg>
-          <input id="password" type="password" placeholder="輸入或貼上 24 字元密碼" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="unlock-note">
+          <input id="password" type="password" placeholder="輸入或貼上查看密碼" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required aria-describedby="unlock-note">
           <button type="button" id="reveal" aria-label="顯示密碼" aria-pressed="false"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M2 12Q6 5 12 5t10 7q-4 7-10 7T2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg></button>
         </div>
         <div id="unlock-note" role="status" aria-live="polite"></div>
         <button type="submit" id="unlock-button"><span>解鎖查看</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
         <p class="privacy">密碼只在此裝置解密資料。閒置 15 分鐘後自動鎖定。</p>
+        <details class="password-help">
+          <summary>如何更改查看密碼？</summary>
+          <p>在負責預測的 Mac 上，打開 HKJC 資料夾，按兩下「更改手機版密碼.command」。輸入現有密碼和兩次新密碼，等候同步完成。</p>
+          <p>自訂密碼分大小寫，請保留中間的空格及連字號。更改後，所有裝置都要用新密碼解鎖。</p>
+        </details>
         <noscript>請啟用 JavaScript 以解鎖。</noscript>
       </form>
     </div>

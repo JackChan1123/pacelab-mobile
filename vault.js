@@ -41,10 +41,14 @@ window.vault=(()=>{
     return bytes;
   }
   async function decode(blob,epoch,key,secret){
-    if(blob.length<64||decoder.decode(blob.slice(0,4))!=='PL01')throw Error(invalid);
+    const format=decoder.decode(blob.slice(0,4));
+    if(blob.length<64||!['PL01','PL02'].includes(format))throw Error(invalid);
     const salt=blob.slice(4,20),iv=blob.slice(20,32),header=blob.slice(0,32);
     const first=!key;
     if(first){
+      // Only the original generated code ignores case, spaces and dashes.
+      secret=format==='PL01'?secret.replace(/[\s-]/g,'').toUpperCase():secret.normalize('NFC');
+      if(!secret)throw Error('請輸入查看密碼。');
       const source=await crypto.subtle.importKey('raw',encoder.encode(secret),'PBKDF2',false,['deriveKey']);
       secret=null;
       key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},source,
@@ -75,12 +79,18 @@ window.vault=(()=>{
     if(!valid(stamp))throw Error(invalid);
     if(current?.stamp===stamp)return current.snapshot;
     const blob=await binary(stamp,4000000,epoch);
+    check(epoch);
+    const keyTag=hex(blob.slice(0,20));
+    if(current&&current.keyTag!==keyTag){
+      lock();
+      throw Object.assign(Error('查看密碼已更新，請用新密碼解鎖。'),{code:'KEY_CHANGED'});
+    }
     const {key,data:snapshot}=await decode(blob,epoch,current?.key,secret);
     if(!Array.isArray(snapshot.races)||!snapshot.pools?.WIN||
         !Number.isFinite(snapshot.published)||!Number.isFinite(snapshot.next))throw Error(invalid);
     check(epoch);
     if(active&&snapshot.published<active.snapshot.published)throw Error('收到較舊快照，保留現有資料。');
-    active={snapshot,stamp,key};
+    active={snapshot,stamp,key,keyTag};
     return snapshot;
   }
   async function portion(ref,kind){
@@ -127,9 +137,8 @@ window.vault=(()=>{
   }
   async function unlock(password){
     lock();
-    const normalized=String(password).replace(/[\s-]/g,'').toUpperCase();
-    if(!/^[A-HJ-NP-Z2-9]{24}$/.test(normalized))throw Error('請輸入本機產生的 24 位查看密碼。');
-    return pull(generation,normalized);
+    if(!password)throw Error('請輸入查看密碼。');
+    return pull(generation,String(password));
   }
   async function refresh(){
     if(!active)throw Error('請先解鎖。');
