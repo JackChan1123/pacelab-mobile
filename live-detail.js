@@ -123,6 +123,7 @@ window.liveDetail = (() => {
     if (!ctx || rerenderIfExpired()) return;
     const group=ctx.event[rankLine], rank=group.rank;
     const panel=$('live-rank-body');
+    const {stage,horizon}=panel.querySelector('.method-study')?.dataset||{};
     all('[data-live-rank]',b=>pressed(b,b.dataset.liveRank===rankLine));
     panel.replaceChildren();
     set('live-rank-title',ctx.snapshot.pools[ctx.selected].name+' · 同場回測');
@@ -133,9 +134,11 @@ window.liveDetail = (() => {
     const time=rankLine==='sport'?'同場':ctx.multi?'早市跨場':group.window==='am'?'早市':group.window?.toUpperCase()||'';
     panel.append(make('p',[rank.source,time,rank.n+(ctx.multi?' 組':' 場'),rank.days+' 賽日',
       rank.days<20?'樣本較少':''].filter(Boolean).join(' · ')));
+    if(rankLine==='price')window.paceMethods(panel,rank,ctx.multi,stage,{
+      current:group.window,horizon,studies:ctx.snapshot.pools[ctx.selected].studies,labels:ctx.snapshot.labels.price});
     const table=make('table',null,'backtest-table');
     const tr=table.createTHead().insertRow();
-    for (const heading of ['排名','模型','NLL ↓']) tr.append(make('th',heading));
+    for (const heading of ['排名','模型',rank.method==='adaptive'?'加權 NLL ↓':'NLL ↓']) tr.append(make('th',heading));
     const body=table.createTBody();
     rank.order.forEach((id,i)=>{
       const row=body.insertRow();
@@ -159,6 +162,7 @@ window.liveDetail = (() => {
       if (!available(key)) continue;
       const model=activeKey(key), group=ctx.event[key], rank=group.rank;
       const ix=rank?.order?.indexOf(model)??-1;
+      if (key==='price'&&rank?.method) box.append(make('span',rank.source.split(' · ')[0]));
       if (ix>=0 && Number.isFinite(rank.nll?.[ix])) {
         box.append(make('span','第 '+(ix+1)+' 名 · NLL '+rank.nll[ix].toFixed(4)));
       }

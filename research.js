@@ -390,8 +390,8 @@
     const fields=['模型','排名','NLL','對舊版改善','早段 NLL','後段 NLL','早段首選'];
     const rows=set.rows.map(r=>[labels[r.key]||r.key,r.rank,r.nll,-r.delta,r.early,r.late,r.chosen?'是':'']);
     return segment('line',{price:'有賠率',sport:'無賠率'},s.line)+
-      card(heading('V10 · 十三池統一回測')+filters(select('pool','彩池',pools,s.pool)+select('period','預測時點',pairs(times,hz),when)+
-        select('cohort','同場樣本',pairs(group.map(cohort),k=>k+(primary(group.find(t=>cohort(t)===k))?' · 主排名':' · 對照')),target,true))+
+      card(heading('V10 · 十三池原始回測')+context('有賠率自動選模已更新。請到即場預測的「比較排名」查看 V11 各時段的選模和回報。')+filters(select('pool','彩池',pools,s.pool)+select('period','預測時點',pairs(times,hz),when)+
+        select('cohort','同場樣本',pairs(group.map(cohort),k=>k+(primary(group.find(t=>cohort(t)===k))?' · V10 主排名':' · 對照')),target,true))+
         context(set.first+' – '+set.last+' · '+num(set.n)+' 場或組 · '+num(set.days)+' 個賽日'))+
       stats(stat('同場 NLL 最低',modelLabel(labels,best.key),fixed(best.nll),s.line==='price'?'pr-primary':'pr-secondary'),
         stat('相對舊版改善',change(fixed(-best.delta,5,true),-best.delta),esc(original)))+

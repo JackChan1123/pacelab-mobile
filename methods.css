@@ -1,0 +1,28 @@
+.method-study {
+  margin:12px 0 18px; padding:12px; border:1px solid var(--edge); border-radius:12px;
+  font-variant-numeric:tabular-nums; line-height:1.45; min-width:0;
+}
+.method-study h3 {margin:0 0 10px;font-size:15px}
+.method-study .method-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.method-study .method-times {grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:9px}
+.method-study p+.method-tabs {margin-top:8px}
+.method-study .method-tabs button {
+  cursor:pointer; min-height:42px; width:auto; min-width:0; padding:3px;
+  color:inherit; background:none; font-size:13px; border:0; border-radius:7px;
+}
+.method-study .method-tabs button[aria-pressed=true],.method-study .method-choice {
+  color:var(--blue-deep,var(--blue)); background:var(--pale,var(--light));font-weight:650;
+}
+#method-checks .method-study p,#live-ranking .method-study p {margin:7px 0 0; color:var(--muted);font-size:12px;line-height:1.55}
+#method-checks .method-study table,#live-rank-body .method-study table {
+  width:100%;min-width:0;margin:8px 0;table-layout:auto;border-collapse:collapse;
+}
+#method-checks .method-study :is(th,td),#live-rank-body .method-study :is(th,td) {
+  padding:7px 4px;font-size:13px;white-space:nowrap;text-align:right;color:inherit;
+  background:transparent;width:auto;position:static;border-bottom:1px solid var(--edge);
+}
+#method-checks .method-study :is(th,td):first-child,#live-rank-body .method-study :is(th,td):first-child {text-align:left}
+@media(max-width:420px){
+  .method-study {padding:9px 4px}
+  #method-checks .method-study :is(th,td),#live-rank-body .method-study :is(th,td) {font-size:12px;padding:8px 2px}
+}

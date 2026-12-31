@@ -16,11 +16,13 @@
   <link rel="stylesheet" href="./replay.css?rev=4">
   <link rel="stylesheet" href="./sections.css?rev=4">
   <link rel="stylesheet" href="./live-detail.css?rev=4">
+  <link rel="stylesheet" href="./methods.css?rev=5">
   <script defer src="./vault.js?rev=4"></script>
-  <script defer src="./research.js?rev=4"></script>
+  <script defer src="./research.js?rev=5"></script>
   <script defer src="./replay.js?rev=4"></script>
   <script defer src="./sections.js?rev=4"></script>
-  <script defer src="./live-detail.js?rev=4"></script>
+  <script defer src="./methods.js?rev=5"></script>
+  <script defer src="./live-detail.js?rev=5"></script>
   <script defer src="./app.js?rev=4"></script>
 </head>
 <body>
@@ -165,7 +167,7 @@
     <div class="sheet"><div class="section-top"><h2 id="live-rank-title">同場回測</h2><button type="button" id="live-rank-close">關閉</button></div>
       <div class="live-tabs" role="group" aria-label="回測模型線"><button data-live-rank="price" type="button">有賠率</button><button data-live-rank="sport" type="button">無賠率</button></div>
       <div id="live-rank-body"></div>
-      <p>按同一批合資格賽事的平均負對數似然（NLL）排序，愈低愈好。自動模式順延至有資料的模型。兩線樣本不同，分數不宜直接比較。過往成績不能保證回報。</p>
+      <p>按同一批合資格賽事的平均或加權負對數似然（NLL）排序，愈低愈好。自動模式順延至有資料的模型。兩線樣本不同，分數不宜直接比較。過往成績不能保證回報。</p>
     </div>
   </dialog>
 
