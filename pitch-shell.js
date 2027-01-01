@@ -4,9 +4,34 @@
 window.pitchShell=(()=>{
   const $=id=>document.getElementById(id);
   const keys=['football','footballStudy'];
-  const frameUrl=new URL('./pitch.html?v=23',document.baseURI);
+  const frameUrl=new URL('./pitch.html?v=24',document.baseURI);
   let refs=null,visible=false,epoch=0,frame=null,ready=null,displayed='',pending='';
   let keepAlive=null,retry=false,raceScroll=0;
+  const destinations=new Set(['#football','#same','#multi','#scorers','#upcoming']);
+  let queued='';
+  function destination() {
+    const value=window.location.hash;
+    return destinations.has(value)?value:'';
+  }
+  function forgetRoute() {
+    queued='';
+    if(destination()){
+      try {history.replaceState(history.state,'',location.href.split('#')[0]);} catch {}
+    }
+  }
+  // Always verify the loaded document again before handing it a snapshot or a tab.
+  function trusted(child) {
+    if(!child||child!==frame)throw Error('Unavailable view');
+    const w=child.contentWindow,url=new URL(w.location.href);
+    if(url.origin!==location.origin||url.origin!==frameUrl.origin||url.pathname!==frameUrl.pathname||
+       url.search!==frameUrl.search||!w.PitchBridge)throw Error('Unavailable view');
+    return w;
+  }
+  function deliver() {
+    if(!queued)return;
+    if(!trusted(frame).PitchExplorer?.openRoute(queued))throw Error('Unavailable tab');
+    queued='';
+  }
   function announce(message='',canRetry=false) {
     $('pitch-message').textContent=message;
     $('pitch-notice').hidden=!message;
@@ -35,9 +60,7 @@ window.pitchShell=(()=>{
       child.onload=()=>{
         if(child!==frame)return;
         try{
-          const w=child.contentWindow;
-          const url=new URL(w.location.href);
-          if(url.origin!==frameUrl.origin || url.pathname!==frameUrl.pathname || !w.PitchBridge)throw Error();
+          trusted(child);
           const doc=child.contentDocument;
           for(const event of ['pointerdown','touchstart','keydown','wheel']){
             doc.addEventListener(event,e=>{
@@ -61,7 +84,10 @@ window.pitchShell=(()=>{
   async function load(force=false) {
     if(!visible||!refs)return;
     const version=JSON.stringify(refs);
-    if(pending===version||(!force&&!retry&&displayed===version))return;
+    if(pending===version)return;
+    if(!force&&!retry&&displayed===version){
+      try {deliver();return;} catch {dispose();}
+    }
     const token=++epoch;
     const current=()=>visible&&token===epoch&&refs!==null;
     pending=version;
@@ -87,9 +113,9 @@ window.pitchShell=(()=>{
       const complete=Array.isArray(historical) ? {...data,matches:data.matches.concat(historical)} : data;
       await mount();
       if(!current())return;
-      const w=frame.contentWindow;
-      if(w.location.origin!==frameUrl.origin||w.location.pathname!==frameUrl.pathname||
-          !w.PitchBridge.show(complete,study.value?.research??null,live.value.health??null))throw Error('Invalid view');
+      const w=trusted(frame);
+      if(!w.PitchBridge.show(complete,study.value?.research??null,live.value.health??null))throw Error('Invalid view');
+      deliver();
       displayed=version;
       syncTime(data.generated);
       if(study.status==='rejected')announce('研究及歷史示例暫未能載入。',true);
@@ -103,6 +129,7 @@ window.pitchShell=(()=>{
     }
   }
   function select(football) {
+    if(!football)forgetRoute();
     if(football===visible || (football&&!refs))return;
     epoch++;
     pending='';
@@ -124,6 +151,7 @@ window.pitchShell=(()=>{
   }
   function clear(){
     epoch++;
+    if(refs)forgetRoute();
     refs=keepAlive=null;
     pending='';
     visible=false;
@@ -135,11 +163,21 @@ window.pitchShell=(()=>{
     $('screen').classList.remove('viewing-football');
     $('pick-racing').setAttribute('aria-pressed','true');
     $('pick-football').setAttribute('aria-pressed','false');
+    $('refresh').setAttribute('aria-label','重新整理賽馬快照');
+  }
+  function followLink() {
+    if(!refs)return;
+    queued=destination();
+    if(!queued)return;
+    if(visible)load();
+    else select(true);
   }
   function update(library,activity,manual=false) {
+    const first=!refs;
     keepAlive=activity;
     refs=keys.map(k=>library?.[k]||null);
-    if(visible)load(manual&&retry);
+    if(first)followLink();
+    else if(visible)load(manual&&retry);
   }
   function offline() {
     if(visible)announce('連線暫時中斷，請核對最後更新時間。',true);
@@ -147,5 +185,6 @@ window.pitchShell=(()=>{
   $('pick-racing').onclick=()=>select(false);
   $('pick-football').onclick=()=>select(true);
   $('pitch-retry').onclick=()=>$('refresh').click();
+  window.addEventListener('hashchange',followLink);
   return Object.freeze({update,clear,offline,get active(){return visible;}});
 })();

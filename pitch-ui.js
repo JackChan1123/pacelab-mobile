@@ -365,6 +365,7 @@
     try { localStorage.setItem('pacelab-theme',dark ? 'dark' : 'light'); } catch {}
   };
   let controller, source, study, division, builder, journal;
+  const routes=new Map([['#football','match'],['#upcoming','match'],['#same','same'],['#multi','multi'],['#scorers','scorers']]);
   const memories=new Map();
   const live = m => !!m.kickoff || m.status?.startsWith('賽前') || !!m.expires_at || !!m.captured_at;
   const extended = m => m.group==='extended';
@@ -406,8 +407,23 @@
     return Number.isFinite(value)&&value>=0&&value<=1?value:null;
   }
   const valid = raw => raw && Array.isArray(raw.matches) && Array.isArray(raw.metrics) && raw.models && raw.markets;
+  // Only a fixed tab can enter here. Neither the search string nor arbitrary
+  // fragment content ever becomes a selector, a match, a filter or a ticket.
+  function openRoute(fragment,initial=false) {
+    const mode=routes.get(fragment);
+    if(!mode||!controller)return false;
+    const nearest=fragment==='#upcoming';
+    if(nearest&&(!initial||division!=='all')||division!=='all'&&source.matches.some(pending)){
+      reload(source,study,'all',nearest?{reset:true}:null);
+    }
+    controller.switchBoard(mode,mode!=='match');
+    if(nearest)$('matches').scrollIntoView({block:'start'});
+    else if(mode==='match')window.scrollTo(0,0);
+    return true;
+  }
   function reload(raw=source, updated=study, wanted=division, request=null) {
     if (!valid(raw)) return false;
+    const initial=!controller;
     const main=raw.matches.filter(m=>groupOf(m)==='main'), extra=raw.matches.filter(extended), rest=raw.matches.filter(other);
     const upcoming=raw.matches.filter(pending);
     const available=id=>updated?.versions?.some(v=>v.id===id)||raw.forward?.groups?.some(g=>g.version===id);
@@ -484,6 +500,8 @@
     window.PitchEleven?.mount($('eleven-study'),updated?.f41);
     window.PitchWeather?.mount($('weather-study'),updated?.f43);
     window.PitchRoles?.mount($('roles-study'),updated?.f44);
+    window.PitchFinishers?.mount($('finishers-study'),updated?.f46);
+    window.PitchPaths?.mount($('paths-study'),updated?.f47);
     window.PitchTail?.mount($('tail-study'),updated?.f45);
     window.PitchStudies?.mount($('football-studies'),updated||{});
     division=target;
@@ -521,9 +539,10 @@
       if (scroll[1] && anchor && !anchor.hidden) scroll[1] += anchor.getBoundingClientRect().top-y;
       window.scrollTo(...scroll);
     }
+    if(initial)openRoute(location.hash,true);
     return true;
   }
-  window.PitchExplorer = {reload,valid};
+  window.PitchExplorer = {reload,valid,openRoute};
   const tick = ()=>controller?.checkQuotes();
   setInterval(tick,1000);
   document.addEventListener('visibilitychange',tick);
@@ -1129,8 +1148,11 @@
       $('cross-form').hidden=!(liveId==='F19'&&crossTrial(m));
       if (liveId==='F19') {
         const c=m.form_counts;
+        const reason={divisions:'兩隊分屬不同級別，未有可比的聯賽往績。',schedule:'外部賽程與本場未能核對。',
+          divisions_schedule:'兩隊分屬不同級別，外部賽程也未能核對。',coverage:'同級別賽事或共同對手的往績不足。'};
         $('version-note').textContent='市場基準／球隊往績試驗，未驗證。無賠率線低信心，僅試算。'+(c?'主隊 '+count(c.home_games)+' 場，客隊 '+count(c.away_games)+' 場。':'')+
-          (!m.versions?.F19?.predictions?.sport?.HAD?'暫缺足夠賽前往績。':'');
+          (!m.versions?.F19?.predictions?.sport?.HAD?(Object.hasOwn(reason,m.sport_gap)?reason[m.sport_gap]:'暫缺足夠賽前往績。'):'')+
+          (['FHH:0.75','FHH:-0.75'].includes(market)?'半場讓球參考以同時段主客和與讓球兩盤估算贏半、輸半，不代表可獲利。':'');
         $('squad-toggle').hidden=$('squad').hidden=true;
       }
       panels.renderNews(m,liveId==='F6' && ready(m,liveId) && live(m));
@@ -1407,7 +1429,7 @@
       $('same-game').hidden=boardMode!=='same';
       $('scorers').hidden=boardMode!=='scorers';
       $('multi-game').hidden=boardMode!=='multi';
-      if (!initial||!location.hash||['#offers','#matches'].includes(location.hash)) {
+      if (!initial||!location.hash||['#offers','#matches'].includes(location.hash)||routes.has(location.hash)) {
         for (const link of document.querySelectorAll('nav a')) link.setAttribute('aria-current',link.hash===(match?'#matches':'#offers')?'page':'false');
       }
       $('study').classList.toggle('board-open',!match);
@@ -1686,7 +1708,7 @@
       for (const link of document.querySelectorAll('nav a'))
         link.setAttribute('aria-current',link.hash===(location.hash||'#matches') ? 'page' : 'false');
     }
-    window.onhashchange = updateNav;
+    window.onhashchange = ()=>{if(!openRoute(location.hash))updateNav();};
     updateNav();
     renderList();
     if (saved && matches[active]?.id===saved.match && !$('detail').hidden) {
@@ -1704,6 +1726,6 @@
       return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,
         same:same.state(),scorers:scorers.save(),risk:risk?.save(),controls,sortBy,search:$('search').value};
     }
-    return {state,checkQuotes};
+    return {state,checkQuotes,switchBoard};
   }
 })();
