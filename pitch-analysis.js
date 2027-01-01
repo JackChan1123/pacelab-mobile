@@ -1192,3 +1192,151 @@
   }
   global.PitchPaths=Object.freeze({mount});
 })(typeof window==='object'?window:globalThis);
+
+;
+// F49 compares allocations over identical verified singles. No reselection.
+;(() => {
+  'use strict';
+  const states=new WeakMap();
+  const windows={first:'首次封存',t60:'賽前 60 分鐘',t15:'賽前 15 分鐘',t5:'賽前 5 分鐘'};
+  const periods={prior:'界線前已記錄',new:'界線起首次記錄'};
+  const views={results:'回報與集中度',pairs:'兩兩比較',audit:'場次與登帳核對'};
+  const lines={sport:'無賠率線',odds:'有賠率線'};
+  const methods={ticket:'每注平均',fixture:'每場平均',family:'每場每類平均'};
+  const pairs={fixture_ticket:'每場減每注',family_fixture:'每場每類減每場',family_ticket:'每場每類減每注'};
+  const exclusions={open:'尚待核實',partial:'部分核實',skipped:'有略過盤口',other:'其他未核實結案',
+    no_line:'明示缺少本線',no_bet:'無入選或無登帳票'};
+  const count=x=>Number.isSafeInteger(x)&&x>=0;
+  const n=x=>count(x)?x.toLocaleString('en-US'):'—';
+  const fixed=(x,signed=false)=>Number.isFinite(x)?(signed&&x>=.005?'+':'')+
+    (Math.abs(x)<.005?0:x).toFixed(2).replace('-','−'):'—';
+  const net=x=>fixed(x,true);
+  const pct=x=>net(x*100)+'%';
+  const share=x=>fixed(x*100)+'%';
+  const points=x=>net(x*100);
+  const note=text=>'<p>'+text+'</p>';
+  const record=x=>x&&typeof x==='object'&&!Array.isArray(x);
+  const close=(x,y)=>Math.abs(x-y)<1e-8+Math.abs(y)*1e-10;
+  function valid(g) {
+    if(typeof g?.version!=='string'||!/^F(?:[1-9]|1[0-8]|20|22|30|34|(?:4|11|22)-XI|30-EXT)$/.test(g.version)||
+       ![windows,periods,lines].every((m,i)=>{const k=[g.horizon,g.period,g.line][i];return typeof k==='string'&&Object.hasOwn(m,k);})||
+       !record(g.excluded)||!Object.keys(exclusions).every(k=>count(g.excluded[k]))||
+       ![g.registered,g.confirmed,g.posted_bets,g.excluded_bets,g.fixtures,g.bets,g.families,g.repeated,g.weeks].every(count)||
+       g.registered!==g.fixtures+Object.keys(exclusions).reduce((s,k)=>s+g.excluded[k],0)||
+       g.confirmed!==g.registered-g.excluded.open-g.excluded.other||g.posted_bets!==g.bets+g.excluded_bets||
+       ![g.posted_profit,g.excluded_profit].every(Number.isFinite)||
+       g.weeks>g.fixtures||g.fixtures>g.families||g.families>g.bets||g.repeated>g.families)return false;
+    if(!g.bets)return g.weights===null&&g.pairs===null&&close(g.posted_profit,g.excluded_profit);
+    if(!g.weeks||!Object.keys(methods).every(k=>{
+      const v=g.weights?.[k];
+      return v&&[v.profit,v.roi,v.ev,v.worst_profit,v.max_share,v.max_family_share,v.effective_n].every(Number.isFinite)&&
+        close(v.profit,v.roi*g.bets)&&v.max_share>0&&v.max_share<=1+1e-9&&v.max_family_share>0&&v.max_family_share<=v.max_share+1e-9;
+    }))return false;
+    return close(g.posted_profit,g.excluded_profit+g.weights.ticket.profit)&&Object.keys(pairs).every(k=>{
+      const v=g.pairs?.[k],[a,b]=k.split('_');
+      return v&&Number.isFinite(v.turnover)&&v.turnover>=0&&v.turnover<=1+1e-9&&Number.isFinite(v.delta)&&
+        close(v.delta,g.weights[a].roi-g.weights[b].roi)&&(v.ci===null||g.weeks>=30&&Array.isArray(v.ci)&&
+          v.ci.length===2&&v.ci.every(Number.isFinite)&&v.ci[0]<=v.delta&&v.ci[1]>=v.delta);
+    });
+  }
+  function example() {
+    const allocations={ticket:[6,6,6,6],fixture:[4,4,4,12],family:[3,3,6,12]};
+    return '<details class="fx49-example" open><summary>同樣 24 單位，四注怎樣分？</summary>'+
+      note('示例由左至右，甲場兩條入球大細盤（2.5、3.5）和一注主客和，乙場一注主客和。')+
+      Object.entries(allocations).map(([k,a])=>'<div class="fx49-strip"><b>'+methods[k]+'</b>'+
+        '<span>甲 '+(24-a[3])+' · 乙 '+a[3]+'</span><div>'+
+        a.map(v=>'<span class="fx49-u'+v+'">'+v+'</span>').join('')+'</div></div>').join('')+
+      note('每注平均時，甲場佔四分之三。每場平均先各分 12，再於場內平分。每場每類平均則讓甲場的入球大細和主客和各分 6，兩條大細盤各得 3。')+'</details>';
+  }
+  function results(g) {
+    const row=(label,key,fmt)=>'<div class="fx49-row"><span>'+label+'</span>'+
+      Object.keys(methods).map(k=>'<b>'+(key?fmt(g.weights[k][key]):methods[k])+'</b>').join('')+'</div>';
+    return '<div class="fx49-grid">'+row('分法')+row('核算 ROI','roi',pct)+row('淨損益','profit',net)+
+      row('預期 ROI','ev',pct)+row('單場最高佔比','max_share',share)+row('場內一類最高','max_family_share',share)+
+      row('最低單場損益','worst_profit',net)+row('有效場數','effective_n',x=>fixed(x))+'</div>'+
+      note('共 '+n(g.families)+' 個場內玩法組，其中 '+n(g.repeated)+' 組有多注。'+
+        (g.fixtures===1?'只有一場，無法分散到其他場次。':''));
+  }
+  function contrasts(g) {
+    return Object.entries(pairs).map(([k,label])=>{
+      const p=g.pairs[k];
+      return '<div class="fx49-pair"><b>'+label+'</b><strong>'+points(p.delta)+' 個百分點</strong>'+
+        '<span>重新分配 '+share(p.turnover)+' 本金</span>'+
+        (p.ci?'<span>95% 區間 '+p.ci.map(points).join(' 至 ')+' 個百分點</span>':'')+'</div>';
+    }).join('')+note(g.weeks<30?'少於 30 週，暫不列區間。':'變異不足的比較不列區間。');
+  }
+  function audit(g) {
+    const item=(a,b)=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>';
+    const balance=(label,k,profit)=>item(label,n(k)+' 注'+(k?' · '+net(profit)+' 單位':''));
+    return '<dl>'+item('已登記 / 有核實紀錄',n(g.registered)+' / '+n(g.confirmed)+' 場')+
+      item('納入比較',n(g.fixtures)+' 場')+
+      Object.entries(exclusions).map(([k,v])=>item('排除 · '+v,n(g.excluded[k])+' 場')).join('')+
+      balance('原登帳',g.posted_bets,g.posted_profit)+balance('排除',g.excluded_bets,g.excluded_profit)+
+      balance('保留',g.bets,g.weights?.ticket.profit)+'</dl>';
+  }
+  function card(g,view) {
+    const title=n(g.fixtures)+' 場 · '+n(g.bets)+' 注 · '+n(g.weeks)+' 週';
+    const content=view==='audit'?audit(g):!g.bets?note('這條線尚無完整可比的注項，回報留空。'):
+      note('每種分法的總本金均為 '+n(g.bets)+' 單位。')+(view==='pairs'?contrasts(g):results(g));
+    return '<section><h3>'+lines[g.line]+'<span>'+title+'</span></h3>'+content+'</section>';
+  }
+  function body(data,s) {
+    if(!data.ready)return note(data.issues?'收據或帳目核對未通過，暫不列回報。':'尚無可核對的普通單盤。');
+    let rows=data.groups;
+    function control(key,label,options) {
+      const list=Object.entries(options).filter(([v])=>key==='view'||rows.some(g=>g[key]===v));
+      if(!list.some(([v])=>v===s[key]))s[key]=list[0][0];
+      if(key!=='view')rows=rows.filter(g=>g[key]===s[key]);
+      return '<label>'+label+'<select data-fx49="'+key+'">'+list.map(([k,v])=>
+        '<option value="'+k+'"'+(s[key]===k?' selected':'')+'>'+v+'</option>').join('')+'</select></label>';
+    }
+    const models=Object.fromEntries([...new Set(rows.map(g=>g.version))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).map(v=>[v,v]));
+    const filters=control('version','版本',models)+control('horizon','時點',windows)+
+      control('period','分期',periods)+control('view','查看',views);
+    return note('沿用同一批已核實的模擬單盤，只改注額。三種分法的總本金相同，不改原帳或選項。')+
+      example()+'<div class="fx49-filters">'+filters+'</div>'+
+      note('香港時間 2027 年 1 月 2 日 03:00 為界，按該場跨普通版本與時點最早留存的報價擷取時間分期。'+
+        (s.period==='prior'?'界線前已記錄的場次即使稍後才開賽，仍歸入本期。':'這批場次在界線起才首次記錄，只作觀察。'))+
+      '<div class="fx49-cards" aria-live="polite">'+Object.keys(lines).map(k=>card(rows.find(g=>g.line===k),s.view)).join('')+'</div>'+
+      note(s.view==='audit'?'F38 可計已派彩部分。這裡整場排除部分核實或有略過盤口的場次。排除損益只列已登帳部分，未核實的注項不當作輸或零回報。':
+        s.view==='pairs'?'差值為前一種分法的 ROI 減後一種。重新分配比例是逐注本金佔比差的絕對值總和的一半。按香港開賽週分組估算 95% 配對區間，只供描述。':
+        '損益以紙上單位計。「場內一類最高」是單場同一玩法佔全部本金的最大比例。有效場數按各場本金佔比平方和的倒數計算，只反映集中度。')+
+      note('不同玩法仍可同時輸贏。兩線、版本、時點和分期分開比較。整場可否核實及總注數要到賽後才知道，結果不能當作事前可執行的策略。');
+  }
+  function draw(root,s) {
+    const html='<details class="card fx49-study"><summary>F49 · 單盤本金怎樣分配？ '+
+      '<span class="count">同一批注項 · 事後比較</span></summary><div class="fx49-body">'+body(s.data,s)+'</div></details>';
+    if(root.firstElementChild&&s.html===html)return;
+    const open=root.firstElementChild?.open||false,show=root.querySelector('.fx49-example')?.open??true;
+    const focus=root.contains(document.activeElement)?document.activeElement.dataset.fx49:null;
+    root.innerHTML=s.html=html;
+    root.firstElementChild.open=open;
+    const ex=root.querySelector('.fx49-example');
+    if(ex)ex.open=show;
+    if(['version','horizon','period','view'].includes(focus))root.querySelector('[data-fx49="'+focus+'"]')?.focus({preventScroll:true});
+  }
+  function mount(root,data) {
+    if(!root)return;
+    let s=states.get(root);
+    if(!s) {
+      s={view:'results',horizon:'first',period:'prior'};
+      states.set(root,s);
+      root.addEventListener('change',e=>{
+        const {dataset:{fx49:k},value}=e.target;
+        if(s.data?.ready&&['version','horizon','period','view'].includes(k)){s[k]=value;draw(root,s);}
+      });
+    }
+    const byKey=new Set();
+    const ok=data?.schema==='F49'&&data.start==='2027-01-02T03:00:00+08:00'&&count(data.issues)&&
+      typeof data.ready==='boolean'&&Array.isArray(data.groups)&&(!data.ready||!data.issues&&data.groups.length&&
+        data.groups.every(g=>{
+          if(!valid(g))return false;
+          byKey.add([g.version,g.horizon,g.period,g.line].join('|'));return true;
+        })&&byKey.size===data.groups.length&&data.groups.every(g=>
+          byKey.has([g.version,g.horizon,g.period,g.line==='sport'?'odds':'sport'].join('|'))));
+    root.hidden=!ok;
+    if(!ok){s.data=null;s.html='';root.replaceChildren();return;}
+    s.data=data;draw(root,s);
+  }
+  window.PitchExposure={mount};
+})();
