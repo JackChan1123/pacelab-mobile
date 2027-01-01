@@ -510,7 +510,7 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     $('squad-toggle').textContent = status==='stale'?'陣容與傷停 · 已過期':
       (status==='confirmed'?'正選已確認':'未確認正選')+(absences?' · 傷停情報 '+absences:' · 傷停');
     if (!item || status==='invalid') {
-      $('squad').innerHTML=dash('未有這場的已核實陣容或傷停資料。資料不足不代表全員可上陣。')+absenceNote+coverage(m,status);
+      $('squad-view').innerHTML=dash('未有這場的已核實陣容或傷停資料。資料不足不代表全員可上陣。')+absenceNote+coverage(m,status);
       return;
     }
     const list = (entries,render) => '<ul>'+entries.map(p=>'<li>'+render(p)+'</li>').join('')+'</ul>';
@@ -526,7 +526,7 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     const meta = unique((item.sources||[]).filter(s=>s.source).map(s=>s.source+(s.captured_at?' 取自 '+time(s.captured_at):''))).join('、');
     const notes = (item.issues||[]).map(esc).join('　');
     const header = status==='stale'?'名單快照已過期，暫停顯示。':'來源標示的傷停或疑問不等於已確認缺席。';
-    $('squad').innerHTML = `<p>${esc(header)}</p>${absenceNote}${status!=='stale'?'<div class="rosters">'+teams+'</div>':''}<p>${esc(meta)}　整理於 ${esc(time(item.captured_at))}　有效至 ${esc(time(item.expires_at))}</p>${notes?'<p>'+notes+'</p>':''}${coverage(m,status)}`;
+    $('squad-view').innerHTML = `<p>${esc(header)}</p>${absenceNote}${status!=='stale'?'<div class="rosters">'+teams+'</div>':''}<p>${esc(meta)}　整理於 ${esc(time(item.captured_at))}　有效至 ${esc(time(item.expires_at))}</p>${notes?'<p>'+notes+'</p>':''}${coverage(m,status)}`;
   }
   const checkLineup = m=>{ if (!$('squad-toggle').hidden && m.kickoff && squadState(m)!==lastState) renderLineup(m); };
 

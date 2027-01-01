@@ -8,12 +8,12 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=6">
-  <link rel="stylesheet" href="./pitch.css?v=6">
-  <script defer src="./pitch-panels.js?v=6"></script>
-  <script defer src="./pitch-gaps.js?v=6"></script>
-  <script defer src="./pitch-ui.js?v=6"></script>
-  <script defer src="./pitch-bridge.js?v=6"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=7">
+  <link rel="stylesheet" href="./pitch.css?v=7">
+  <script defer src="./pitch-panels.js?v=7"></script>
+  <script defer src="./pitch-gaps.js?v=7"></script>
+  <script defer src="./pitch-ui.js?v=7"></script>
+  <script defer src="./pitch-bridge.js?v=7"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -44,10 +44,12 @@
     <button id="release-note" class="text" hidden></button>
     <div id="competition" hidden>
       <div class="seg" id="competition-tabs" role="group" aria-label="聯賽群組">
-        <button data-competition="main" aria-pressed="true">五大聯賽 <small id="main-games"></small></button>
+        <button data-competition="all" aria-pressed="true">全部賽事 <small id="all-games"></small></button>
+        <button data-competition="main" aria-pressed="false">五大聯賽 <small id="main-games"></small></button>
         <button data-competition="extended" aria-pressed="false">擴充聯賽 · F7 <small id="extended-games"></small></button>
+        <button data-competition="other" aria-pressed="false">其他 · F19 <small id="other-games"></small></button>
       </div>
-      <p>切換群組會同時切換逐場預測、試算候選、前瞻核算及回測。</p>
+      <button class="outline" type="button" id="nearest">最近開賽</button>
       <p id="competition-note" hidden></p>
     </div>
     <p id="loading" role="status">等待已解鎖的研究資料…</p>
@@ -56,7 +58,7 @@
       <div id="matches">
         <aside class="card" aria-label="選擇賽事">
           <div class="panel-head"><h2>賽事 <small id="count"></small></h2><select id="league" aria-label="篩選聯賽"></select></div>
-          <label class="search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off" aria-label="搜尋球隊、編號或日期" placeholder="球隊、編號或日期"></label>
+          <label class="search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off" aria-label="搜尋球隊、編號、聯賽或時間" placeholder="球隊、編號、聯賽或時間"></label>
           <div id="phase" class="seg" role="group" aria-label="賽事類型">
             <button data-phase="all" aria-pressed="true">全部</button>
             <button data-phase="live" aria-pressed="false">賽前快照</button>
@@ -113,7 +115,10 @@
             <details id="peer-odds"><summary>逐家原價及去水機率</summary><div id="peer-grid"></div></details>
             <button id="peer-gap" class="text" hidden>比較本場馬會和海外報價 ↓</button>
           </section>
-          <div class="card" id="squad" hidden></div>
+          <div class="card" id="squad" hidden>
+            <div id="squad-view"></div>
+            <p>只有賽事來源列明 SportScore 時，該場才使用其正選資料。<a href="https://sportscore.com/" target="_blank" rel="noopener noreferrer">Powered by SportScore</a></p>
+          </div>
           <div id="picker" aria-label="選擇玩法">
             <div id="shortcuts"></div>
             <select id="market" aria-label="全部玩法"></select>
@@ -458,6 +463,6 @@
       </section>
     </div>
   </main>
-  <footer class="wrap"><span>只供研究。歷史試算不代表日後回報，不會自動落注。</span></footer>
+  <footer class="wrap"><span>只供研究。歷史試算不代表日後回報，不會自動落注。</span><a href="https://sportscore.com/" target="_blank" rel="noopener noreferrer">Powered by SportScore</a></footer>
 </body>
 </html>
