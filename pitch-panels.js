@@ -42,6 +42,142 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
   const empty = (id,msg) => { $(id).innerHTML = dash(msg); };
   const stats = entries => '<div class="stat-strip">'+entries.map(([k,value,ref])=>`<div><small>${esc(k)}</small><strong>${value}</strong><span>${esc(ref||'')}</span></div>`).join('')+'</div>';
 
+  function labelCells(id,columns) {
+    for (const td of $(id).querySelectorAll('tbody td')) td.dataset.label=columns[td.cellIndex];
+  }
+  // The external diagnosis is a historical reconstruction. Use only the
+  // published series; the F20 exploratory period and live ledger stay separate.
+  function renderExternal(id,available) {
+    const section=$('external-study'), report=research?.external_roi;
+    const results=(report?.market==='HAD'&&Array.isArray(report.rows)?report.rows:[])
+      .filter(r=>r.external && available.has(r.version) && lines.includes(r.line) && !['F19','F20'].includes(r.version));
+    section.hidden=!results.length || id==='F20';
+    if (section.hidden) return;
+    const names={main:'五大聯賽',extended:'擴充聯賽',xi:'歷史正選',impact:'球員配對',impact_xi:'球員配對及正選',
+      panel:'多莊家配對',fpl_minutes:'英超上陣時間',fpl_news:'英超傷停'};
+    const versions=unique(results.map(r=>r.version)), version=$('external-version'), line=$('external-line'), scope=$('external-scope');
+    const groupName=r=>names[r.scope]||r.scope||'';
+    version.innerHTML=values(versions,key=>key+' · '+groupName(results.find(r=>r.version===key)));
+    if (versions.includes(id)) version.value=id;
+    if (section.dataset.edition===id) restore('external-version');
+    section.dataset.edition=id;
+    restore('external-line');restore('external-scope');
+    scope.parentElement.hidden=unique(results.map(r=>r.scope)).length<2;
+    const net=r=>r?.bets>0?evText(r.roi):'—';
+    function draws(r) {
+      const p=r.pricing, d=p?.side?.D;
+      if (!r.bets || p?.same_population!==true || p.bets!==r.bets || !p.side) return;
+      if (d==null) return {bets:0,wins:0};
+      return d.bets>=0 && d.bets<=r.bets ? d : undefined;
+    }
+    function cards(r,l) {
+      const label='<article class="'+l+'"><p>'+esc(version.value)+' · '+lineLabels[l]+'</p>';
+      if (!r) return label+'<div><b>暫缺</b></div></article>';
+      const a=r.external,d=draws(a);
+      if (!a.bets) return label+'<div><b>沒有達標選項</b></div><small>'+count(a.n)+' 場 · 零注，無法計算 ROI。</small></article>';
+      const risks=[];
+      if (a.days<30) risks.push('少於 30 個有下注的賽日，未列區間');
+      if (a.roi>0 && finite(a.best_day_removed_roi) && a.best_day_removed_roi<=0) risks.push('剔除最佳日後未能維持盈利');
+      if (d?.bets===a.bets) risks.push('所有試算均選和局');
+      return label+'<div><strong>'+signed(a.roi)+'</strong><span>'+count(a.bets)+' 注 · '+count(a.days)+' 日</span></div>'+
+        '<small>剔除最佳日　'+signed(a.best_day_removed_roi)+'</small>'+
+        '<small>選和局　'+(d?count(d.bets)+' 注（'+pct(d.bets/a.bets)+'）'+(d.bets?' · 命中 '+count(d.wins)+' 注':''):'暫缺')+'</small>'+
+        (risks.length?'<small class="flag">'+risks.join('。')+'。</small>':'')+'</article>';
+    }
+    function draw() {
+      if (!section.open||section.hidden) return;
+      const selected=results.filter(r=>r.version===version.value),first=selected[0];
+      if (!first) return;
+      $('external-cards').innerHTML=lines.map(l=>cards(selected.find(x=>x.line===l),l)).join('');
+      const cols=['版本','外推場數','注數 ／ 日數','原測試 ROI','外推 ROI','剔除最佳日','和局佔比','和局 ROI','外推 95% 區間'];
+      const records=results.filter(r=>r.line===line.value && (scope.value==='all'||r.scope===first.scope));
+      const rows=records.map(r=>{
+        const b=r.external,d=draws(b);
+        return row('<button class="text" data-risk-edition="'+esc(r.version)+'">'+esc(r.version)+'</button>'+
+          '<small>'+esc(r.alias?'同 '+r.alias:groupName(r))+'</small>',[
+          count(b.n),count(b.bets)+' ／ '+count(b.days),net(r.development),net(b),b.bets?evText(b.best_day_removed_roi):'—',
+          d?pct(d.bets/b.bets):'—',net(d),b.bets?interval(b.ci):'—'],r.version===version.value?'outcome':'');
+      });
+      $('external-report').innerHTML='<p class="diagnosis-copy">'+lineLabels[line.value]+' · 以每場最高預計淨 ROI 達 '+signed(report.threshold,0)+' 為門檻。最佳日按單日總損益計，和局佔比按試算注數計。'+
+        (scope.value==='all'?'不同組別的覆蓋場次有別，請勿直接排名。':'同組別的有效場次仍可能不同。')+'</p>'+
+        table(cols,rows,'rolling-table')+'<p class="table-note">2026/27 季中外推為海外歷史重建，與足智彩賽前封存分開。'+
+        esc(report.note||'按賽日重抽區間，少於 30 個有下注的賽日不列。')+'</p>';
+      labelCells('external-report',cols);
+    }
+    $('external-report').onclick=e=>{
+      const key=e.target.closest('[data-risk-edition]')?.dataset.riskEdition;
+      if (!versions.includes(key)) return;
+      version.value=key;draw();section.scrollIntoView({block:'start'});
+    };
+    section.ontoggle=version.onchange=scope.onchange=line.onchange=draw;
+    draw();
+  }
+  function renderPosterior(test,id,review) {
+    const box=$('posterior-study'), line=$('post-line'), target=$('post-target'), base=$('post-base');
+    box.hidden=id!=='F20'||(!test.fixed&&!test.annual);
+    if (box.hidden) return;
+    box.querySelector('summary').textContent='F20 · 24 格聯合機率與和局校準 · '+(review?'解封後探索':'八季逐年重訓');
+    restore('post-line');restore('post-target');
+    const labels={f8:'F8',no_draw:'不修正和局',point:'不計強度變異',f17:'F17',market:'市場去水',baseline:'聯賽平均'};
+    function reports() {
+      const fixed=test.fixed?.[line.value],annual=test.annual?.[line.value];
+      const rows=[];
+      if(fixed) rows.push([review?'解封後探索':'固定模型',fixed,true]);
+      if(!review&&annual) {
+        if (annual.all) rows.push(['逐季合計',annual.all,true]);
+        for (const year of Object.keys(annual).filter(k=>/^\d{4}$/.test(k)).sort()) rows.push([year+'/'+String(+year+1).slice(-2),annual[year]]);
+      }
+      return rows;
+    }
+    function draw() {
+      if (!box.open || box.hidden) return;
+      const samples=reports(),metric=target.value,key=base.value;
+      const cols=['時段','F20 場數','F20 NLL','對照 NLL','配對場數','同場差距 ／ 95% 區間','預測和局','實際和局'];
+      const result=r=>typeof r?.[metric]==='number'?{n:r.n,mean:r[metric]}:r?.[metric];
+      const rows=samples.map(([title,report,bold])=>{
+        const a=report.metrics?.f20, x=result(a), y=result(report.metrics?.[key]),pair=report.contrasts?.[metric]?.[key];
+        const valid=finite(pair?.[0])&&pair?.[2]>0, ci=pair?.[1];
+        const score=valid&&Math.abs(pair[0])<.000005?'≈ 0.00000':valid?scoreDiff(pair[0],0):'—';
+        const delta=valid?score+'<small>'+(ci?.length===2&&ci.every(finite)?ci.map(q=>number(q,5)).join(' 至 '):'—')+'</small>':'—';
+        return row(esc(title),[count(x?.n),number(x?.mean,5),number(y?.mean,5)+(y?.n!==x?.n&&y?.n?'<small>'+count(y.n)+' 場</small>':''),
+          valid?count(pair[2]):'—',delta,pct(a?.draw_forecast,2),pct(a?.draw_actual,2)],bold?'outcome':'');
+      });
+      const fixed=test.fixed?.[line.value]?.metrics?.f20;
+      const intro=review?'2026/27 賽果解封後的探索分析，沒有獨立盲測。':'固定模型採 2023/24 校準。逐季重訓使用各季之前的資料，合計與固定模型樣本有重疊，不可相加。';
+      $('post-report').innerHTML='<p class="diagnosis-copy">'+intro+' 選定研究線的固定模型和局偏差為 '+signed(fixed?.draw_bias,2)+'，分組校準誤差為 '+pct(fixed?.draw_ece,2)+'。</p>'+
+        table(cols,rows,'rolling-table')+'<p class="table-note">NLL 愈小愈好。兩線按各自資料估算。各模型列出可評分場次的平均 NLL，同場差距只在共同場次計算，用 F20 減對照，區間按賽日重抽。和局率按各時段完整主客和樣本計。缺乏對照時留空。</p>';
+      labelCells('post-report',cols);
+    }
+    function choose(initial=false) {
+      const prev=base.value;
+      const keys=Object.keys(labels).filter(key=>reports().some(([,r])=>finite(r.contrasts?.[target.value]?.[key]?.[0])));
+      base.innerHTML=keys.length?values(keys,k=>labels[k]):option('','暫無對照');
+      if (keys.includes(prev)) base.value=prev;
+      if (initial===true) restore('post-base');
+      draw();
+    }
+    line.onchange=target.onchange=choose;
+    box.ontoggle=base.onchange=draw;
+    choose(true);
+  }
+  function renderTopPicks(g) {
+    const rules={either:'任一線達標',both:'兩線同選',odds:'有賠率',sport:'無賠率'};
+    const records=g?.version!=='F19'&&Array.isArray(g?.top_picks)?g.top_picks.filter(r=>Object.hasOwn(rules,r.rule)):[];
+    $('top-picks').hidden=!records.length;
+    $('top-returns').replaceChildren();
+    if (!records.length) return;
+    $('top-window').textContent=g.version+' · '+windowName(g.horizon)+' · 所有玩法及盤線';
+    const columns=['規則','涵蓋 ／ 選中','待核 ／ 作廢 ／ 未解','已結算','贏 ／ 贏半 ／ 走','輸半 ／ 輸','預計 ROI','淨損益','淨 ROI'];
+    const items=records.map(r=>{
+      const list=(...keys)=>keys.map(k=>count(r[k])).join(' ／ ');
+      return row(rules[r.rule],[list('covered','selected'),list('pending','void','unresolved'),count(r.bets),
+        list('wins','half_wins','pushes'),list('half_losses','losses'),r.bets>0?signed(r.avg_ev):'—',
+        r.bets>0?number(r.profit):'—',r.bets>0?evText(r.roi):'—']);
+    });
+    $('top-returns').innerHTML=table(columns,items,'rolling-table')+
+      '<p class="table-note">只計啟用後已封存的跨場首選，每個規則每場最多一注。預計 ROI 和淨 ROI 只計相同的已結算選項。按版本和時點分開，排除 F19。上方玩法和模型篩選只套用於下方單盤分析。各規則可重複選中同一項，不可與單盤回報相加。</p>';
+    labelCells('top-returns',columns);
+  }
   function renderLedger(f) {
     const valid = g => g && Number.isInteger(g.matches) && g.matches>=0 && Number.isInteger(g.confirmed) &&
       g.confirmed>=0 && g.confirmed<=g.matches && Array.isArray(g.rows);
@@ -52,6 +188,7 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     $('forward-count').textContent = '';
     $('archive-status').textContent = '';
     if (!groups.length) {
+      renderTopPicks(null);
       empty('settled','尚未收到核實的賽前封存及核算記錄。');
       return;
     }
@@ -81,6 +218,7 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     }
     function draw() {
       const g = selected();
+      renderTopPicks(g);
       const filter = r=>(!mk.value||mk.value===r.market) && (!ln.value||ln.value===r.model);
       const eligible = g.rows.filter(r=>lines.includes(r.model) && r.bets>0 && finite(r.roi));
       const results = eligible.filter(filter).map(r=>row(esc(marketName(r.market)),[
@@ -942,20 +1080,43 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
       if (finite(p)&&Math.abs(p-means[i])>1e-5) return;
     }
     const independent=mass.map((value,index)=>dimensions.reduce((s,[,bit],i)=>s*((index&bit)?means[i]:1-means[i]),1));
-    return {mass,independent,corr:projection.corr,news:projection.news,total:projection.with_total};
+    const out={mass,independent,corr:projection.corr,news:projection.news,total:projection.with_total};
+    // Validate both margins of each 3 × 8 distribution independently.
+    // A missing outcome matrix is never inferred from the 8 event totals.
+    const rows=projection.cells, had=model.predictions?.[line]?.HAD;
+    if (Array.isArray(rows) && rows.length===3 && rows.every((r,j)=>{
+      const result=had?.['HDA'[j]];
+      return finite(result)&&Array.isArray(r)&&r.length===8&&r.every(x=>finite(x)&&x>=0&&x<=1)&&
+        Math.abs(r.reduce((a,b)=>a+b,0)-result)<1e-5;
+    }) && mass.every((p,i)=>Math.abs(rows[0][i]+rows[1][i]+rows[2][i]-p)<1e-5)) out.cells=rows;
+    return out;
   }
   let linked;
   function drawDistribution() {
     if (!linked) return;
     const selected=dimensions.reduce((s,[id,bit])=>s+Number($(id).value)*bit,0);
+    const side=$('dep-side-control').hidden?'':$('dep-side').value;
+    const name=({H:'主勝',D:'和局',A:'客勝'})[side];
+    const series={};
+    for (const l of lines) {
+      const source=linked[l];
+      if (!side) series[l]=source;
+      else if (source?.cells) {
+        const mass=source.cells['HDA'.indexOf(side)], weight=mass.reduce((a,b)=>a+b,0);
+        series[l]={...source,mass,weight,independent:source.independent.map(v=>weight*v)};
+      }
+    }
+    $('dep-choices').querySelector('summary').textContent=(name?name+' × ':'')+'八個組合的機率比較';
+    $('dep-explain').textContent=name?'顯示「'+name+'」與三項大細同時出現的賽前機率。八格合計為該線的'+name+'機率。':'';
     const outcomes=id=>dimensions.map(([,bit])=>(id&bit)?'大':'細').join(' ／ ');
     const panels=lines.map(line=>{
-      const v=linked[line];
-      const heading='<p>'+lineLabels[line]+' · 同時發生</p>';
-      if (!v) return '<article class="'+line+'">'+heading+'<div><b>暫缺</b></div><small>沒有可核實的八項機率。</small></article>';
+      const v=series[line];
+      const heading='<p>'+lineLabels[line]+' · '+(name?name+'及三項大細':'同時發生')+'</p>';
+      if (!v) return '<article class="'+line+'">'+heading+'<div><b>暫缺</b></div><small>沒有可核實的'+(name?'24 格':'八項')+'機率。</small></article>';
       const a=v.mass[selected], b=v.independent[selected];
       const detail=pairs.map((k,i)=>'<span>'+k+' <b>'+coefficient(v.corr?.[i])+'</b></span>').join('');
-      const fields=[typeof v.news==='boolean'?(v.news?'採用 FPL 傷停':'未用 FPL 傷停'):'',
+      const fields=[name?'八格合計 · '+name+' '+pct(v.weight,2):'',
+        typeof v.news==='boolean'?(v.news?'採用 FPL 傷停':'未用 FPL 傷停'):'',
         line==='odds' && typeof v.total==='boolean'?(v.total?'採用 2.5 大細價':'未用 2.5 大細價'):''].filter(Boolean);
       return `<article class="${line}">${heading}<div><strong>${pct(a,2)}</strong><span>${diffPP(a,b)} 個百分點</span></div>
         <small>假設獨立　${pct(b,2)}</small><div class="dep-corr">${detail}</div>
@@ -964,7 +1125,7 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     $('dep-cards').innerHTML='<div class="duo">'+panels.join('')+'</div>';
     const rows=Array.from({length:8},(_,i)=>{
       const cells=lines.flatMap(line=>{
-        const v=linked[line], a=v?.mass[i], b=v?.independent[i];
+        const v=series[line], a=v?.mass[i], b=v?.independent[i];
         return [pct(a,2),pct(b,2),diffPP(a,b)];
       });
       const button='<button data-cell="'+i+'" class="text" aria-pressed="'+(i===selected)+'">'+outcomes(i)+'</button>';
@@ -979,6 +1140,8 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     restore(id);
     $(id).onchange=drawDistribution;
   }
+  restore('dep-side');
+  $('dep-side').onchange=drawDistribution;
   $('dep-grid').onclick=e=>{
     const key=e.target.closest('[data-cell]')?.dataset.cell;
     if (!key) return;
@@ -1236,10 +1399,11 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
   }
   function renderDistribution(match,id) {
     const model=match?.versions?.[id];
-    const visible=!!model?.dependency && ['F8','F10','F15','F16'].includes(id);
+    const visible=!!model?.dependency && ['F8','F10','F15','F16','F20'].includes(id);
     $('dependency').hidden=!visible;
     if (!visible) { linked=null; return; }
-    $('dep-title').textContent=id+' 三項事件組合';
+    $('dep-side-control').hidden=id!=='F20';
+    $('dep-title').textContent=id+(id==='F20'?' 主客和 × 三項大細 · 24 格':' 三項事件組合');
     $('dep-fixture').textContent=teamName(match,'home')+' 對 '+teamName(match,'away');
     linked=Object.fromEntries(lines.map(line=>[line,distribution(model,line)]));
     drawDistribution();
@@ -1331,5 +1495,6 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
   };
   return {renderLedger,renderLineup,checkLineup,diagnose,renderJoint,renderPolicy,renderRolling,renderStress,renderNews,renderPeers,
     renderDistribution,renderDependenceScores,renderPeerScores,renderImpact,renderMix,renderTransfer,renderPool,
-    renderExposure,renderPlayerScores,renderAnnual,renderDirections,renderPaths,renderQuality,renderMovement,renderStack};
+    renderExposure,renderPlayerScores,renderAnnual,renderDirections,renderPaths,renderQuality,renderMovement,renderStack,
+    renderExternal,renderPosterior};
 };

@@ -8,12 +8,12 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=9">
-  <link rel="stylesheet" href="./pitch.css?v=9">
-  <script defer src="./pitch-panels.js?v=9"></script>
-  <script defer src="./pitch-gaps.js?v=9"></script>
-  <script defer src="./pitch-ui.js?v=9"></script>
-  <script defer src="./pitch-bridge.js?v=9"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=10">
+  <link rel="stylesheet" href="./pitch.css?v=10">
+  <script defer src="./pitch-panels.js?v=10"></script>
+  <script defer src="./pitch-gaps.js?v=10"></script>
+  <script defer src="./pitch-ui.js?v=10"></script>
+  <script defer src="./pitch-bridge.js?v=10"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -79,6 +79,7 @@
           </div>
         </div>
         <p id="board-summary" role="status"></p>
+        <p id="board-risk" class="review-flag" hidden><strong>跨盤比較有選擇偏差。</strong>每場從多個玩法中挑最高預計 ROI，容易放大機率估算誤差。+5% 是試算門檻，這種挑選方法尚未驗證可獲利。個別玩法的歷史 ROI 不代表這份首選名單的回報。</p>
         <div id="board-rows"></div>
         <div id="board-pages" hidden>
           <button class="outline" id="board-prev">上一頁</button><span id="board-page"></span><button class="outline" id="board-next">下一頁</button>
@@ -179,13 +180,17 @@
         <div class="panel-head">
           <h2><span id="dep-title">三項事件組合</span> <small id="dep-fixture"></small></h2>
           <div class="filterbar" id="dep-controls">
+            <label id="dep-side-control" hidden>全場賽果 <select id="dep-side">
+              <option value="H">主勝</option><option value="D">和局</option><option value="A">客勝</option>
+              <option value="">不限</option>
+            </select></label>
             <label>全場入球 2.5 <select id="dep-goals"><option value="1">大</option><option value="0">細</option></select></label>
             <label>角球 10.5 <select id="dep-corners"><option value="1">大</option><option value="0">細</option></select></label>
             <label>犯規 24.5 <select id="dep-fouls"><option value="1">大</option><option value="0">細</option></select></label>
           </div>
         </div>
         <div id="dep-cards" aria-live="polite"></div>
-        <p class="table-note">差距為三項聯合機率減獨立乘積。相關係數按三對「大」事件計算，介乎 −1 與 1。沒有已核實的組合報價，這些機率不作派彩、回報或投注候選。</p>
+        <p class="table-note"><span id="dep-explain"></span>差距為聯合機率減獨立乘積。相關係數按三對「大」事件計算，介乎 −1 與 1。沒有已核實的組合報價，這些機率不作派彩、回報或投注候選。</p>
         <details id="dep-choices"><summary>八個組合的機率比較</summary><div id="dep-grid"></div></details>
       </section>
       <section class="card" id="joint" aria-label="事件關聯" hidden>
@@ -254,6 +259,10 @@
           </select></label>
         </div>
         <div id="archive-status"></div>
+        <section id="top-picks" aria-label="跨場首選獨立核算" hidden>
+          <h3>跨場首選 · 獨立核算 <small id="top-window"></small></h3>
+          <div id="top-returns"></div>
+        </section>
         <h3 id="return-title">已結算試算 · 損益與 ROI</h3>
         <div id="settled"></div>
         <section id="forward-scoring" aria-label="足智彩核對後的預測評分">
@@ -310,6 +319,36 @@
         </div>
         <div id="version-info"></div>
         <p id="period"></p>
+        <details id="external-study" class="study-panel" hidden>
+          <summary>2026/27 主客和 · 外推 ROI、和局偏好及賽日集中風險</summary>
+          <div class="filterbar">
+            <label>風險分析 <select id="external-version"></select></label>
+            <label>比較線 <select id="external-line"><option value="odds">有賠率</option><option value="sport">無賠率</option></select></label>
+            <label>比較範圍 <select id="external-scope">
+              <option value="same">相同樣本組別</option><option value="all">全部組別 · 覆蓋不同</option>
+            </select></label>
+          </div>
+          <div id="external-cards" class="duo"></div>
+          <div id="external-report"></div>
+        </details>
+        <details id="posterior-study" class="study-panel" hidden>
+          <summary>F20 · 24 格聯合機率、和局校準與逐季驗證</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="post-line">
+              <option value="odds">有賠率</option><option value="sport">無賠率</option>
+            </select></label>
+            <label>評估目標 <select id="post-target">
+              <option value="nll">主客和</option><option value="draw_nll">和局</option>
+              <option value="joint_nll">賽果 × 三項大細 · 24 格</option>
+              <option value="event_nll">三項大細 · 8 格</option>
+              <option value="goals_nll">入球大細 2.5</option>
+              <option value="corners_nll">角球大細 10.5</option>
+              <option value="fouls_nll">犯規大細 24.5</option>
+            </select></label>
+            <label>同場對照 <select id="post-base"></select></label>
+          </div>
+          <div id="post-report"></div>
+        </details>
         <details id="version-contrast" hidden>
           <summary>各版本的雙線回測</summary>
           <div id="editions"></div>

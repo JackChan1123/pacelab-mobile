@@ -40,7 +40,7 @@
   const cohort = id => id.endsWith('-XI') || ['F6','F7','F9','F11','F14','F18','F19'].includes(id)?id:'main';
   const pending = m => live(m) && (!Number.isFinite(Date.parse(m.kickoff)) || Date.parse(m.kickoff)>Date.now());
   const trial = {id:'F19',title:'市場基準／球隊往績試驗，未驗證',
-    description:'有賠率線為馬會主客和三價按比例去水。無賠率線只用球隊賽前實績，往績不足或配對失敗時留空。尚未驗證預測及選注表現。',
+    description:'有賠率線以各盤馬會報價去水作市場參考。無賠率線按賽前往績推算入球，半場及角球須有足夠資料。這些低信心試算尚未驗證，不列入跨場首選。',
     models:{odds:'有賠率 · 馬會去水基準',sport:'無賠率 · 球隊往績試驗'}};
   const isImpact=id=>id==='F11'||id==='F11-XI';
   const mainScoreMarkets=new Set(['HAD','HDC','HHA','CRS','HIL','HLH','HLA','TTG','OOE','BTTS']);
@@ -69,7 +69,7 @@
     if (controller) memories.set(division,controller.state());
     let state=memories.get(target);
     if (request?.reset) state=undefined;
-    else if (request?.id) state={...state,match:request.id,market:request.market||'HAD',phase:'live',search:'',
+    else if (request?.id) state={...state,match:request.id,market:request.market||'HAD',phase:'live',search:'',boardMode:'match',
       controls:{...state?.controls,league:'',availability:'','live-version':request.version||byGroup[target]}};
     const isExtra=target==='extended'||isOther;
     $('competition').hidden=!full && !combined && !isExtra;
@@ -178,7 +178,7 @@
     const testId = saved?.controls['test-version'] || (combined&&data.matches.length?editionOf(data.matches[0]):null) ||
       [...allVersions.values()].filter(v=>v.metrics?.length).at(-1)?.id || first;
     for (const id of [liveId,testId]) if (!allVersions.has(id)) allVersions.set(id,{id,title:'暫缺'});
-    if (allVersions.has('F20')) allVersions.get('F20').title ||= postTitle;
+    if (allVersions.has('F20') && !allVersions.get('F20').title) allVersions.set('F20',{...allVersions.get('F20'),title:postTitle});
     const nextWindow = saved?.controls['test-window']==='next';
     const postReview=nextWindow&&exploratory(testId);
     const studyBlock = version => nextWindow ? version.next || {} : version;
@@ -298,7 +298,7 @@
     $('test-window').onchange = $('test-version').onchange = ()=>reload();
     $('live-version').onchange=()=>combined?reload(source,study,groupOf(matches[active]),
       {id:matches[active].id,market,version:$('live-version').value}):reload();
-    $('idea-version').textContent = combined?'全部賽事 · 按場次採用 F1、F7 或 F19':liveId;
+    $('idea-version').textContent = combined?'按場次採用 F1 或 F7 · F19 只供參考':liveId;
     function mixture(v) {
       if (!v?.weights) return '';
       const entries=lines.map(line=>{
@@ -862,7 +862,8 @@
       rule.hidden=!best;
       coverage.hidden=best;
       $('board-heading').textContent=best?'跨場首選':'全部盤口';
-      let fixtures=0,eligible=0,reference=0;
+      $('board-risk').hidden=!best;
+      let fixtures=0,eligible=0,reference=0,offers=0;
       boardRows=[];
       for(const {m,i,list} of boardData) {
         if (!pending(m)||scope.value&&String(m.id)!==scope.value) continue;
@@ -872,14 +873,18 @@
           if(pool.value&&key.split(':')[0]!==pool.value || lineFilter.value&&poolKey(m,key)!==lineFilter.value) continue;
           const view=analysisFor(m,key);
           if(!view.keys.length) continue;
-          any=true;
           if (!best) {
+            const n=boardRows.length;
             for(const k of view.keys) {
               if(coverage.value==='quoted'&&!view.valid(k) || coverage.value==='unpriced'&&view.valid(k) ||
                  coverage.value==='missing'&&lines.every(l=>finite(chance(view,l,k)))) continue;
               boardRows.push({m,i,key,view,k});
             }
-          } else if(!other(m)&&view.hasPrices) {
+            if (boardRows.length>n) { any=true;offers++; }
+          } else if(view.hasPrices) {
+            any=true;
+            if (other(m)) continue;
+            offers++;
             const a=view.pick('odds'),b=view.pick('sport');
             const candidates=rule.value==='both'?(a===b?[a]:[]):rule.value==='either'?unique([a,b]):[view.pick(rule.value)];
             for (const k of candidates) {
@@ -893,18 +898,20 @@
         if (any) { fixtures++; if (other(m)) reference++; }
         if (best && picked.length) { eligible+=picked.length; boardRows.push(picked.reduce((a,b)=>a.score>=b.score?a:b)); }
       }
-      const action=best?count(eligible)+' 項達標 · 每場最多一項，共 '+count(boardRows.length)+' 項':count(boardRows.length)+' 個選項';
+      const action=best?count(offers)+' 個完整報價盤 · '+count(eligible)+' 項達標 · 每場最多一項，共 '+count(boardRows.length)+' 項':
+        count(offers)+' 盤 · '+count(boardRows.length)+' 個選項';
       $('board-summary').textContent=count(fixtures)+' 場 · '+action+
         (reference?' · F19 有 '+count(reference)+' 場僅供試算，未列首選。':'')+' 按香港開賽時間排列，點球隊查看詳情。';
       $('board-note').textContent=(best?'按選定玩法比較每場最高預計淨 ROI。兩線同選按較低值，任一線按較高值。高賠率對機率誤差尤其敏感。':'馬會實價取自各場有效快照，無報價不以模型補值。')+ticketNote;
       showBoardPage();
     }
-    function switchBoard(mode,scroll=false) {
+    function switchBoard(mode,scroll=false,initial=false) {
       boardMode=$('offers').hidden?'match':mode;
       const match=boardMode==='match';
       $('live-board').hidden=match;
-      document.querySelector('nav a[href="#matches"]').setAttribute('aria-current',match?'page':'false');
-      document.querySelector('nav a[href="#offers"]').setAttribute('aria-current',match?'false':'page');
+      if (!initial||!location.hash||['#offers','#matches'].includes(location.hash)) {
+        for (const link of document.querySelectorAll('nav a')) link.setAttribute('aria-current',link.hash===(match?'#matches':'#offers')?'page':'false');
+      }
       $('study').classList.toggle('board-open',!match);
       for(const b of $('offer-switch').children) b.setAttribute('aria-pressed',String(b.dataset.offer===boardMode));
       if (!match) drawBoard();
@@ -1073,6 +1080,8 @@
     panels.renderPaths(test,testId);
     panels.renderQuality(test,testId);
     panels.renderStack(test,testId);
+    panels.renderExternal(testId,allVersions);
+    panels.renderPosterior(test,testId,postReview);
     function compareEditions(k) {
       const rows=[];
       const sizes=lines.map(line=>metrics.find(r=>r.market===k && r.model===line)?.n);
@@ -1170,7 +1179,7 @@
     for (const id of ['test-market','test-model','test-league']) restore(id);
     renderResearch();
     renderShortlist();
-    switchBoard(boardMode);
+    switchBoard(boardMode,false,true);
     function state() {
       const controls = Object.fromEntries([...document.querySelectorAll('#study select')].map(el=>[el.id,el.value]));
       if (!controls['live-version']) controls['live-version']=liveId;
