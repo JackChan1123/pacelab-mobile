@@ -633,7 +633,7 @@
     selectBox('team','球隊篩選',{all:'主客兩隊',H:'主隊',A:'客隊'})+
     selectBox('filter','球員入球篩選',markets)+selectBox('order','球員入球排序',sorts)+
     '<input type="search" data-ags="search" placeholder="搜尋球員或球隊" aria-label="搜尋球員或球隊" autocomplete="off" maxlength="80">'+
-    '</div><div class="ags-overview" role="status"></div>'+
+    '</div><div class="ags-overview" role="status"></div><div class="agh-entry" hidden></div>'+
     '<div class="ags-notes"><p>只供觀察。每名球員獨立計算，可能多人入球。'+
     '預計淨 ROI 達 +5% 為紙上達標，兩線各自達標才列雙線同選。未驗證可獲利。</p>'+
     '<details><summary>出場、退款與公平賠率</summary>'+
@@ -643,11 +643,12 @@
     '無賠率線在預測完成後才用馬會報價試算。兩個模型及兩條線各自計算，沒有估算時留空。</p></details></div>'+
     '<div class="ags-list"></div><div class="ags-pages" hidden><button type="button" class="outline" data-ags="prev">上一頁</button>'+
     '<span></span><button type="button" class="outline" data-ags="next">下一頁</button></div>'+
+    '<details class="agh-history" hidden></details>'+
     '<details class="ags-history"><summary>賽前封存與賽後核算</summary><div class="ags-history-tools">'+
     selectBox('historyModel','球員入球核算模型')+selectBox('horizon','球員入球核算時點')+
     '</div><div class="ags-results"></div></details></div>';
   function create({root,matches=[],pending=()=>true,stale=()=>false,hkTime,
-      teamName=(m,k)=>m[k+'_ch']||m[k],forward=[],open=()=>{},addPlayer},saved={}) {
+      teamName=(m,k)=>m[k+'_ch']||m[k],forward=[],agsHistory,open=()=>{},addPlayer},saved={}) {
     saved=saved||{};
     const stamp=hkTime||((s)=>new Date(instant(s)+8*3600000).toISOString().slice(0,16).replace('T',' '));
     const format=s=>esc(stamp(s));
@@ -665,6 +666,7 @@
     const fixture=control('fixture'),model=control('model'),team=control('team'),order=control('order');
     const filter=control('filter'),search=control('search');
     const history=archive(get('.ags-history'),forward,saved);
+    const receipt=global.PitchAGSHistory?.mount(get('.agh-history'),get('.agh-entry'),agsHistory,saved.receipt);
     const controls=[fixture,model,team,order,filter];
     const setFixture=key=>{
       const chosen=String(key??'');
@@ -689,7 +691,7 @@
     function draw() {
       const now=Date.now(),version=model.value,rows=[],names=normalize(search.value);
       const details=new Set(expanded());
-      let skipped=0,available=false;
+      let skipped=0,available=false,hasModel=false;
       next=Infinity;
       last=now;
       drawn=true;
@@ -705,10 +707,15 @@
         if (!available&&c.evidence) available=pool(m,'F35',now).some(t=>t.sport||t.odds);
         if (!scoped) continue;
         for(const row of pool(m,version,now)) {
+          if(row.odds||row.sport)hasModel=true;
           if (team.value!=='all'&&row.o.side!==team.value) continue;
           if (names&&!normalize([row.o.name_en,row.o.name_ch,row.o.side==='H'?home(m):away(m)].join(' ')).includes(names)) continue;
           rows.push(row);
         }
+      }
+      if(receipt){
+        const current=fixture.value&&matches.find(m=>m&&id(m)===fixture.value);
+        receipt.context(current?{front_id:current.front_id,kickoff:current.kickoff,model:version}:null,hasModel);
       }
       const newer=model.querySelector('option[value="F35"]');
       newer.disabled=!available;
@@ -782,7 +789,7 @@
         draw();
       },
       check(){if (Date.now()>=next||Date.now()<last) draw();},
-      save(){return {...history(),page,notesOpen:notes.open,expanded:expanded(),search:search.value,
+      save(){return {...history(),receipt:receipt?.save(),page,notesOpen:notes.open,expanded:expanded(),search:search.value,
         ...Object.fromEntries(controls.map(el=>[el.dataset.ags,el.value]))};}
     };
   }

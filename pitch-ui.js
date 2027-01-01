@@ -554,6 +554,8 @@
     window.PitchRoles?.mount($('roles-study'),updated?.f44);
     window.PitchFinishers?.mount($('finishers-study'),updated?.f46);
     window.PitchPaths?.mount($('paths-study'),updated?.f47);
+    window.PitchReplayStudy?.minutes($('minutes-study'),updated?.f48);
+    window.PitchReplayStudy?.cross($('cross-study'),updated?.f50);
     window.PitchTail?.mount($('tail-study'),updated?.f45);
     window.PitchStudies?.mount($('football-studies'),updated||{});
     division=target;
@@ -1583,6 +1585,7 @@
       (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target),
       data.forward?.sg_history);
     const scorers=window.PitchScorers({root:$('scorers'),matches,pending,stale,hkTime,teamName,
+      agsHistory:combined||target==='main'?data.forward?.ags_history:undefined,
       forward:combined||target==='main'?data.forward?.ags||[]:[],open:openFromMarket,
       addPlayer:builder?.addPlayer?(id,o,v)=>{
         if (!builder.addPlayer(id,o,v)) return false;
