@@ -1065,6 +1065,66 @@
       (r.original?note('全部已核原票預計 ROI '+percent(r.original.ev,true)+'，回測 '+percent(r.original.roi,true)+
         '。下表再限制為當天全部對照均可核實的日子。'):'')+detail+causal+source);
   }
+  function reprice(data,s={}){
+    if(data?.version!=='F55-result-1'||data.id!=='F55'||data.parent!=='F37'||data.threshold!==.05||
+      data.retrospective!==true||data.archived_pregame!==false||data.hkjc_prices!==false||
+      data.price_timestamp!==null||data.price_source!=='Football-Data non-closing Bet365'||data.tickets?.length!==48||
+      data.events?.length!==8||data.singles?.length!==16||data.gates?.length!==4||data.alpha!==.0125)return '';
+    const menu=control(options(s,'比賽範圍','population',{F1:'F1 · 五大聯賽',F7:'F7 · 擴充聯賽'})+
+      options(s,'測試球季','year',{2025:'2025/26',2026:'2026/27 · 部分季'})+
+      options(s,'入選條件','policy',filters)+options(s,'估值模型','valuation',labels,s.policy==='both'?null:new Set([s.policy]))+
+      options(s,'比較對象','formula',{'2x1':'2 串 1','3x1':'3 串 1','3x4':'3 串 4',best:'每場一項'}));
+    const single=s.formula==='best',unit=single?'場':'日',qty=single?'項':'票';
+    const inScope=x=>x.version===s.population&&x.season===+s.year&&x.line===s.valuation;
+    const e=data.events.find(inScope),r=(single?data.singles:data.tickets)
+      .find(x=>inScope(x)&&x.policy===s.policy&&(single||x.formula===s.formula));
+    if(!e||!r)return '';
+    const a=single?r.best:r.fixed,b=single?r.best55:r.reselected;
+    const old=a.models.parent,p=a.models.f55,next=b.models.f55,d=r.decision,c=d.counts;
+    const main=s.population==='F1'&&s.year==='2025'&&
+      (single?s.policy===s.valuation:s.formula==='2x1'&&s.policy==='both');
+    const test=main&&data.gates.find(g=>g.line===s.valuation&&g.task===s.formula);
+    if(main&&!test)return '';
+    const pts=v=>Number.isFinite(v)?delta(100*v,2)+' 個百分點':'—';
+    const how=test?(test.candidate?'達到前瞻觀察門檻':'未達前瞻觀察門檻'):'延伸比較';
+    const observed=k=>percent(a[k]);
+    const rate=(r,k)=>percent(r?.[k]);
+    const h=k=>percent(k,true);
+    const scores=a.n?table([['固定原選','原估值','F55 校準'],
+      ['預計 ROI',h(old.ev),h(p.ev)],['淨利機率',rate(old,'success'),rate(p,'success')],
+      ['零派彩機率',rate(old,'risk'),rate(p,'risk')],['全贏機率',rate(old,'full'),rate(p,'full')],
+      [single?'五態 NLL':'淨利 NLL',number(old.nll,6),number(p.nll,6)]])+
+      note('原選實際淨利 '+observed('success')+'，零派彩 '+observed('risk')+'，全贏 '+observed('full')+
+        '。校準後預計 ROI 減實績仍相差 '+pts(p.gap)+'。')+
+      bandChart([{title:'原選 NLL 差',subtitle:(main?'98.75%':'95%')+' 週聚類區間',...a.paired.f55,v:a.paired.f55.mean}])+
+      note('F55 減原估值，越低越準。區間若跨零，暫時無法確認改善。'+
+        (main?'主檢驗另要求回報誤差縮小、全體 18 種比分狀態的 NLL 不增加、至少 80 項及 20 週。':'這組只作描述。')):
+      '<p>沒有可核原選，固定選項的機率與回報均留空。</p>';
+    const summary=kpis([['固定原選 · '+count(a.n)+' '+qty,h(a.roi)],['重新選擇 · '+count(b.n)+' '+qty,h(b.roi)]]);
+    const compare=table([['實際結果','固定原選','校準後重選'],['已核／入選',count(a.n)+'／'+count(a.selected),count(b.n)+'／'+count(b.selected)],
+      ['淨利率',observed('success'),percent(b.success)],['零派彩',observed('risk'),percent(b.risk)],
+      ['預計 ROI',h(old?.ev),h(next?.ev)],['回測 ROI',h(a.roi),h(b.roi)]]);
+    const change=d.delta?('<p>把沒有入選的'+(single?'場次':'日子')+'按零盈虧計算，'+count(d.paired)+' '+unit+
+      '可配對。每個機會平均損益由 '+h(d.before)+' 變為 '+h(d.after)+'，差 '+pts(d.delta.mean)+'。</p>'+
+      note(d.delta.ci?'差值的 95% 週聚類區間為 '+h(d.delta.ci[0])+' 至 '+h(d.delta.ci[1])+
+        (d.delta.ci[0]<=0&&d.delta.ci[1]>=0?'，仍包括零。':'。'):'不足以估算差值區間。')):note('沒有可配對的觀察。');
+    const family=single&&a.families?'<h4>各場原選按玩法分開</h4>'+table([['玩法 · 已核','原預計 ROI','回測 ROI'],
+      ...[['HAD','主客和'],['draw','其中和局'],['HDC','讓球'],['HIL','入球大細']].map(([k,v])=>{
+        const f=a.families[k];return [v+' · '+count(f.n),h(f.models?.parent?.ev),h(f.roi)];
+      })])+note('和局已計入主客和。各盤取自同一批場內首選。'):'';
+    return body('F55 · 改估機率與重新選注',how+' · 海外歷史重播',
+      menu+'<h3>兩種選法的回測 ROI</h3>'+summary+
+      note('固定原選只重算機率，已知賽果和原價下的派彩不變。重新選擇會改變樣本，兩個 ROI 不能直接當成改善幅度。')+
+      '<h4>同一批原選 · '+count(a.weeks)+' 週</h4>'+scores+family+
+      '<h4>允許換選項後</h4>'+compare+change+
+      note('共 '+count(d.opportunities)+' '+unit+'，照舊 '+count(c.same)+'、更換 '+count(c.changed)+'、退出 '+count(c.exit)+
+        '、新增 '+count(c.added)+'、兩次均沒有入選 '+count(c.none)+'。缺結果 '+count(d.missing)+'。')+
+      '<h4>不先篩選賽事</h4>'+table([['全體 NLL','原估值','F55 校準'],
+        ...[['joint_nll','18 種狀態'],['had_nll','主客和'],['hil_nll','入球大細']].map(([k,v])=>
+          [v,number(e.models.parent?.[k],6),number(e.models.f55?.[k],6)])])+
+      note('本線可評 '+count(e.n)+'／'+count(e.fixtures)+' 場。以 2024/25 整季校準淨勝球與總入球分布，機率先分線封存，再用同一 +5% 準則挑選。')+
+      note('僅用 Football-Data 非收市 Bet365 主客和、亞洲讓球及入球 2.5 大細。報價時刻不詳。兩線共識共用同一批結果。主檢驗只評機率，不能確認馬會投注回報。'));
+  }
   const store=new WeakMap();
   function render(el,s){
     let html='';
@@ -1096,9 +1156,161 @@
   }
   root.PitchReplayStudy=Object.freeze({minutes:(el,data)=>mount(el,data,minutes),cross:(el,data)=>mount(el,data,cross),
     monthly:(el,data)=>mount(el,data,monthly),selection:(el,data)=>mount(el,data,selection),
-    shape:(el,data)=>mount(el,data,shape)});
-  if(typeof module==='object'&&module.exports)module.exports={minutes,cross,shape,monthly,selection};
+    reprice:(el,data)=>mount(el,data,reprice),shape:(el,data)=>mount(el,data,shape)});
+  if(typeof module==='object'&&module.exports)module.exports={minutes,cross,shape,monthly,selection,reprice};
 })(typeof window==='object'?window:globalThis);
+
+;
+/* F54 audited historical aggregates only. No link to a live quote or forecast. */
+;(function(root,factory){
+  'use strict';
+  const api=factory();
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  if(root)root.PaceHalvesStudy=api;
+})(typeof window==='object'?window:null,function(){
+  'use strict';
+  const tasks={full:'全部比分路徑',grid125:'小比分 125 格'};
+  const secondary={HFT:'半全場九類',forms31:'31 種等權',supply159:'159 項加權'};
+  const series={sport:'無賠率線',odds:'有賠率線'};
+  const main={sport:'other',odds:'FD'};
+  const seasons={'2024':'2024/25','2025':'2025/26','2026':'2026/27 <span>至 12 月</span>'};
+  const n=Number.isFinite, count=x=>Number.isSafeInteger(x)&&x>=0?x.toLocaleString('en-US'):'—';
+  const fixed=x=>n(x)?x.toFixed(1):'—';
+  const sum=xs=>xs.reduce((a,b)=>a+b,0);
+  const delta=x=>{
+    if(!n(x))return '—';
+    if(x===0)return '0';
+    const a=Math.abs(x);
+    return (x<0?'−':'+')+(a<.00001?a.toExponential(3):a.toPrecision(4)).replace('e-','e−');
+  };
+  const interval=(ci,scale=1)=>Array.isArray(ci)&&ci.length===2&&ci.every(n)?
+    ci.map(x=>'<span>'+delta(x*scale)+'</span>').join(' 至 '):'未有區間';
+  const note=t=>'<p class="hs-note">'+t+'</p>';
+  const fold=(key,label,inside)=>'<details class="hs-'+key+'"><summary>'+label+'</summary>'+inside+'</details>';
+  const row=(a,b,c)=>'<div class="hs-row"><span>'+a+'</span><span>'+b+'</span><span>'+c+'</span></div>';
+  const grid=(head,body)=>'<div class="hs-table">'+row(...head)+body+'</div>';
+  const pair=(x,k='path-parent')=>x?.pairs?.[k];
+
+  // Zero is always centred. Each task has its own scale shared by both tracks.
+  function band(p,max){
+    if(!p.ci||!max)return '';
+    const at=x=>(100+x/max*92).toFixed(3);
+    return '<svg viewBox="0 0 200 17" preserveAspectRatio="none" aria-hidden="true">'+
+      '<path d="M0 8.5H200 M100 0V17" stroke="var(--muted)" stroke-width=".8"/>'+
+      '<path d="M'+at(p.ci[0])+' 8.5H'+at(p.ci[1])+'" stroke="currentColor" stroke-linecap="round" stroke-width="4"/>'+
+      '<path d="M'+at(p.nll)+' 2v13" stroke="var(--ink)" stroke-width="2"/></svg>';
+  }
+  function primary(m,task,max){
+    const cell=m[task].both,p=pair(cell);
+    return '<div class="hs-primary" data-hs-task="'+task+'"><div><b>'+tasks[task]+'</b><strong><small>NLL 差</small> '+delta(p.nll)+'</strong></div>'+
+      band(p,max)+note('98.75% 區間　'+interval(p.ci))+
+      note('Brier 差　'+delta(p.brier))+'</div>';
+  }
+  function samples(r,k){
+    const scopes=k==='sport'?['F1','F7','EPL','SFL','AD1','AD1W']:['EPL','SFL','AD1','AD1W'];
+    const groups=scopes.map(s=>{
+      const a=r.coverage[s].both,m=r.metrics[s];
+      return row(s+'<small>'+count(a.complete)+' 場</small>',...Object.keys(tasks).map(t=>delta(pair(m[t]?.both)?.nll)));
+    }).join('');
+    return fold('samples','其他組別的兩季樣本',
+      grid(['NLL 差','全部路徑','125 格'],groups)+
+      note('按各組合資格場次另計。賽事代碼可能與其他組別重疊，不應合計。未能配對的賽事以橫線表示。'));
+  }
+  function periods(r,k,m){
+    const season=Object.keys(seasons).map(y=>{
+      const a=m.full[y],b=m.grid125[y];
+      return row(seasons[y]+'<small>'+count(a.n)+' 場 · <span>'+count(a.weeks)+' 週</span></small>',delta(pair(a).nll),delta(pair(b).nll));
+    }).join('');
+    const checks=[['原 F21',t=>t.models.parent.nll],['F54',t=>t.models.path.nll],
+      ['F54 減只調時段比例',t=>pair(t,'path-split').nll]];
+    const cells=checks.map(([label,fn])=>row(label,...Object.keys(tasks).map(task=>{
+      const x=fn(m[task].both);return label.startsWith('F54 減')?delta(x):x.toPrecision(7);
+    }))).join('');
+    const missing=(r.empty_months||[]).filter(t=>/^\d{4}-\d\d$/.test(t));
+    return fold('periods','分季結果及比較基準',
+      grid(['NLL 差','全部路徑','125 格'],season)+
+      note('2026/27 只作延伸觀察，未納入兩季主比較。'+(missing.length?'此線沒有完整樣本的月份為 '+missing.join('、')+'。':'')+'微小差值以科學記數法顯示，1e−6 代表百萬分之一。')+
+      grid(['兩季 NLL','全部路徑','125 格'],cells)+
+      note('每項須兩季各至少 500 場及 20 週，兩季均改善，合計區間上限低於零、Brier 不變差，並優於只調時段比例。兩項均通過才列作前瞻候選。')+
+      note(k==='sport'?'賽前 60 分鐘截點。兩折前序估計共 '+count(r.n)+' 場，不使用賠率。':
+        '兩折前序估計共 '+count(r.n)+' 場。Football-Data 的 Bet365 報價並非收市價，當年實際報價時間未核實。'));
+  }
+  function calibration(c){
+    const v=c.models.path, names=['< 0.5%','0.5–1%','1–2%','2–5%','≥ 5%'];
+    const cells=sum(Object.values(c.hits));
+    const rows=v.bins.grid125.map((b,i)=>row(names[i]+(b.sparse?'<small>稀疏</small>':''),
+      fixed(b.expected),count(b.hits))).join('');
+    return fold('calibration','小比分範圍及命中校準',
+      '<p>全場每隊最多 4 球、合計不多於 6 球，且半場合計不多於 3 球，共 125 種半場到全場的比分。每場逐格判斷有否命中，再等權平均。</p>'+
+      note('兩季實際落入 125 格有 '+count(cells)+' 場。另有 '+count(c.central_other)+' 場半場入球較多，'+
+        count(c.tail)+' 場全場超出範圍。後者保留原模型預測。')+
+      grid(['F54 機率','預計命中','實際命中'],rows)+
+      note('每格按自身機率分組，下限計入、上限不計。'+count(v.sparse.length)+' 格預期少於 20 次或不足 20 週，逐格結論要保留。'));
+  }
+  function related(m,c,supply){
+    const basic=Object.entries(secondary).map(([key,label])=>{
+      const x=pair(m[key].both);
+      return row(label,delta(x.nll),delta(x.brier));
+    }).join('');
+    const examples=Object.entries(supply.combinations).filter(([key])=>/^\d{4}$/.test(key))
+      .sort(([a,x],[b,y])=>y-x||Number(a)-Number(b)).slice(0,4).map(([k,freq])=>{
+        const name=k[0]+'–'+k[1]+' → '+k[2]+'–'+k[3];
+        return row(name+'<small>快照 '+count(freq)+' 項</small>',fixed(c.models.path.expected[k]),count(c.hits[k]));
+      }).join('');
+    return fold('related','同場波膽形態及半全場',
+      grid(['兩季附加比較','NLL 差','Brier 差'],basic)+
+      note('半全場九類只分主、和、客。波膽另按 31 種形態等權計算，再按快照 159 項的出現次數重算。這些屬附加觀察。')+
+      '<h4>快照最常見的四種形態</h4>'+grid(['半場 → 全場','預計命中','實際命中'],examples)+
+      note('命中數來自這條線的兩季樣本。快照只用於選擇和加權形態，不能推論當年有售或增加獨立樣本數。'));
+  }
+  function card(d,k,max){
+    const r=d.lines[k],scope=main[k],m=r.metrics[scope],c=r.calibration[scope],a=m.full.both;
+    const qualified=r.gate.candidate;
+    const failBoth=Object.keys(tasks).every(t=>!r.gate.criteria[t].both);
+    const change=Object.keys(tasks).every(t=>pair(m[t]['2024']).nll>0&&pair(m[t]['2025']).nll<0)?
+      '兩項在 2024/25 變差、2025/26 改善。':Object.keys(tasks).every(t=>pair(m[t]['2024']).nll<0&&pair(m[t]['2025']).nll>0)?
+        '兩項在 2024/25 改善、2025/26 變差。':'';
+    return '<section data-hs-line="'+k+'"><h3>'+series[k]+' <small>'+(k==='sport'?'其他賽事':'海外報價配對')+'</small></h3>'+
+      '<p class="hs-total">'+count(a.n)+' 場 · '+count(a.weeks)+' 週　<b>'+(qualified?'通過研究門檻':'未通過研究門檻')+'</b></p>'+
+      Object.keys(tasks).map(t=>primary(m,t,max[t])).join('')+
+      (failBoth&&change?'<p>'+change+'</p>':'')+
+      periods(r,k,m)+calibration(c)+related(m,c,d.supply)+samples(r,k)+'</section>';
+  }
+  function build(d){
+    if(d?.id!=='F54'||d.version!=='F54-1'||d.retrospective!==true||d.exploratory!==true||
+      d.archived_pregame!==false||d.price_timestamp!==null||d.hkjc_prices!==false||d.roi!==false||
+      d.target!=='FCS/CRS'||d.alpha!==.0125||d.supply?.count!==159||Object.keys(d.supply.combinations).length!==31)return '';
+    const max={full:0,grid125:0};
+    let passes=0,unclear=true;
+    for(const k of Object.keys(series)){
+      const r=d.lines[k],s=main[k],c=r.calibration[s],a=r.coverage[s].both;
+      if(d.main[k]!==s||!(a.complete>0)||a.complete!==c.n||Object.keys(c.hits).length!==125||
+          c.models.path.bins.grid125.length!==5||typeof r.gate.candidate!=='boolean')return '';
+      if(r.gate.candidate)passes++;
+      for(const t of Object.keys(tasks)){
+        const m=r.metrics[s][t].both,p=pair(m);
+        if(m.n!==c.n||m.weeks!==c.weeks||!n(p.nll)||!n(p.brier)||p.alpha!==d.alpha)return '';
+        if(p.ci){
+          if(!(p.ci.length===2&&p.ci.every(n)&&p.ci[0]<=p.nll&&p.nll<=p.ci[1]))return '';
+          max[t]=Math.max(max[t],...p.ci.map(Math.abs));
+        }
+        unclear=unclear&&p.nll<0&&p.brier>0&&p.ci?.[1]>0;
+      }
+    }
+    const lead=!passes&&unclear?'兩線的兩項 NLL 均略降，但區間都跨過零，Brier 分數也變差，未能確認穩定改善。':'';
+    return '<details id="halves-study" class="card"><summary>F54 · 半場與全場波膽 <small>解封後探索 · '+passes+' / 2 線通過</small></summary>'+
+      '<div class="hs-body"><p>同場組合可以同時要求半場 1–0、全場 2–0。F54 固定 F21 的每個全場比分機率，再估計兩隊如何在上下半場分配入球。全場主客和及大小機率不變。</p>'+
+      (lead?'<p><b>'+lead+'</b></p>':'')+
+      note('主比較涵蓋 2024/25、2025/26。分數差為 F54 減 F21，負值較佳。橫線是按香港開賽週估算的 NLL 差區間，中央為零，粗刻度為估計值。兩線樣本不同，請各自對照基準。')+
+      '<div class="hs-lines">'+Object.keys(series).map(k=>card(d,k,max)).join('')+'</div>'+
+      note('香港 2027 年 1 月 2 日的快照共 '+count(d.supply.matches)+' 場、'+count(d.supply.offers)+' 個同場組合，當中 159 項只含半場和全場波膽。歷史賽果缺 '+count(d.gap)+' 筆。沒有同期馬會同場組合價，無法計算 ROI。這是歷史重建，未套用到即場預測。')+'</div></details>';
+  }
+  function html(study){
+    try{return build(study?.f54??study);}
+    catch{return '';}
+  }
+  return Object.freeze({html});
+});
 
 ;
 // PSG1 records one complete HKJC preset as one paper unit. PP1 owns all

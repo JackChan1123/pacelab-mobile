@@ -571,6 +571,14 @@
     window.PitchReplayStudy?.minutes($('minutes-study'),updated?.f48);
     window.PitchReplayStudy?.cross($('cross-study'),updated?.f50);
     window.PitchReplayStudy?.monthly?.($('monthly-study'),updated?.f52);
+    const halves=$('halves-report');
+    if(halves) {
+      const keep=Array.from(halves.querySelectorAll('details'),d=>d.open);
+      halves.innerHTML=window.PaceHalvesStudy?.html?.(updated?.f54)||'';
+      halves.hidden=!halves.firstElementChild;
+      halves.querySelectorAll('details').forEach((d,i)=>{if(keep[i])d.open=true;});
+    }
+    window.PitchReplayStudy?.reprice?.($('reprice-study'),updated?.f55);
     window.PitchReplayStudy?.selection?.($('selection-study'),updated?.f53);
     window.PitchReplayStudy?.shape?.($('shape-study'),updated?.f51);
     window.PitchTail?.mount($('tail-study'),updated?.f45);
