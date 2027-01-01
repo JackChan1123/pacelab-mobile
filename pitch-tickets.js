@@ -1205,7 +1205,7 @@
     return {axes,tenths};
   }
 
-  function analyse(legs,line,table,stake,trial) {
+  function analyse(legs,line,table,stake,trial,drop=0) {
     const vectors = legs.map(l=>vector(l.market,l.side,l[line]));
     if (vectors.some(v=>!v)) return null;
     const {axes,tenths}=table;
@@ -1214,6 +1214,11 @@
     let fullWin=1;
     for (let i=0;i<axes.length;++i) {
       const {mid,stride}=axes[i], v=vectors[i];
+      // Adverse scenario only. vector() returns a private normalised copy.
+      // Leave half grades and refunds untouched, even for tiny scorer odds.
+      const moved=Math.min(drop,v[0]);
+      v[0]-=moved;
+      v[4]+=moved;
       fullWin*=v[0];
       for (let j=0;j<stride;++j) {
         const p=weights[j];
@@ -1313,6 +1318,36 @@
     return result;
   }
 
+  // Compare the SAME selections at one unit stake. Each system has its own
+  // number of sub-bets, stake and payout check. No model is inferred from
+  // another track, and no scenarios are registered as live forecasts.
+  function compare(legs,options) {
+    const selected=check(legs,options);
+    if (!selected.ok) return {ok:false,error:selected.error,rows:[]};
+    const rows=[];
+    const points=options?.points??3;
+    if (![1,3,5].includes(points)) return {ok:false,error:'points',rows};
+    for (const formula of selected.formulas) {
+      const spec=check(legs,{...options,formula});
+      if (!spec.ok) {
+        rows.push({formula,error:spec.error,message:spec.message});
+        continue;
+      }
+      const table=payoutTable(legs,spec.unitStake,spec.sizes);
+      const row={formula,bets:spec.bets,stake:spec.stake,maxPayout:spec.maxPayout};
+      for (const key of ['sport','odds']){
+        const before=analyse(legs,key,table,spec.stake,true);
+        if (!before){row[key]=null;continue;}
+        const after=analyse(legs,key,table,spec.stake,true,points/100);
+        row[key]={roi:before.roi,profit:before.profit,wipeout:before.wipeout,
+          stressed:after.roi,stressedProfit:after.profit,stressedWipeout:after.wipeout};
+      }
+      rows.push(row);
+    }
+    return {ok:true,formula:selected.formula,unit:selected.unitStake,trial:selected.trial,
+      expiresAt:selected.expiresAt,points,rows};
+  }
+
   // Use the original pre-match check time and the official status of each
   // specific market. A missing or postponed result cannot imply a refund.
   function settle(legs,outcomes,options) {
@@ -1330,7 +1365,7 @@
       payout,profit,roi:profit/result.stake};
   }
 
-  return Object.freeze({sides,supports,validBook,validProbabilities,limits,evaluate,settle});
+  return Object.freeze({sides,supports,validBook,validProbabilities,limits,evaluate,settle,compare});
 });
 
 ;
@@ -1622,6 +1657,7 @@
     }
     let data=raw, config={...options}, timer, next, active='', market='', filter='', stake='10', formula='';
     let note='', suggestion=null, current, destroyed=false, engine, playerVersion='';
+    let comparing=false,points=3;
     const picks=new Map();
     root.classList.add('pitch-builder');
     const query = selector => root.querySelector(selector);
@@ -1834,10 +1870,46 @@
         legs.map(l=>'<p>'+esc(current.valid.get(l.id)?.m.front_id||teams(current.valid.get(l.id).m))+
           ' · '+esc(pickLabel(l))+' × '+price(l.price)+'</p>').join('')+
         '<p>整組預計 ROI　有賠率 '+pct(result.odds.roi,true)+'　無賠率 '+pct(result.sport.roi,true)+'</p>'+
-        (comparison?'<p>本金全失　有賠率 '+pct(result.odds.wipeout)+'　無賠率 '+pct(result.sport.wipeout)+'</p>'+
-          calibrationView(comparison):'')+historyNote(config.systems,legs,result.formula)+
+        '<p>本金全失　有賠率 '+pct(result.odds.wipeout)+'　無賠率 '+pct(result.sport.wipeout)+'</p>'+
+        (comparison?calibrationView(comparison):'')+historyNote(config.systems,legs,result.formula)+
         action('apply','套用這組','',comparison&&!comparison.qualifies?'pb-light':'pb-primary')+
         action('cancel','取消','','pb-text')+'</div>';
+    }
+    function compareView(legs,result) {
+      if (!engine.compare) return '';
+      const toggle=action('compare',(comparing?'收起':'比較')+'公式與機率下調情景',
+        'aria-expanded="'+comparing+'"','pb-light pb-compare-toggle');
+      if (!comparing) return toggle;
+      const test=engine.compare(legs,{now:current.now,formula:result.formula,stake:result.unitStake,points});
+      if (!test.ok) return '';
+      const active=test.rows.find(r=>r.formula===result.formula);
+      if (!active||active.error) return '';
+      const caption=key=>key.replace('x',' 串 ');
+      const line=(row,title,value,cls='')=>'<div class="pb-result-row '+cls+'"><span>'+title+'</span>'+
+        tracks.map(k=>'<b class="pb-'+k+'">'+(row[k]?value(row[k]):'—')+'</b>').join('')+'</div>';
+      const heading='<div class="pb-result-row pb-label"><span>同一配搭</span><b>有賠率</b><b>無賠率</b></div>';
+      const changed=tracks.filter(k=>active[k]?.roi>=0&&active[k].stressed<0).map(k=>k==='odds'?'有賠率':'無賠率');
+      const down=tracks.some(k=>active[k]?.stressed<0);
+      const note=changed.length?changed.join('、')+'線由非負回報轉為預期虧損，建議觀望。':
+        down?'下調後仍有預期虧損，建議觀望。':'';
+      const list=test.rows.filter(r=>r!==active).map(r=>{
+        const name=caption(r.formula);
+        if (r.error) return '<div class="pb-alt"><b>'+name+'</b><p>'+esc(r.message)+'</p></div>';
+        return '<div class="pb-alt"><div class="pb-alt-head"><b>'+name+' · '+r.bets+' 注</b>'+
+          action('useFormula','改用 '+name,'data-side="'+r.formula+'"','pb-light')+'</div>'+
+          '<p>總額 '+money(r.stake)+'　全中派彩 '+money(r.maxPayout)+'</p>'+heading+
+          line(r,'預計 ROI',v=>pct(v.roi,true))+line(r,'淨贏機率',v=>pct(v.profit))+
+          line(r,'本金全失',v=>pct(v.wipeout))+line(r,'下調後 ROI',v=>pct(v.stressed,true))+'</div>';
+      }).join('');
+      return toggle+'<section class="pb-compare" aria-label="同一配搭過關公式比較">'+
+        '<div class="pb-alt-head"><b>'+caption(active.formula)+' · '+money(active.stake)+'</b>'+
+        '<label>每腳下調<select data-pb="points">'+[1,3,5].map(p=>opt(String(p),p+' 個百分點',String(points))).join('')+
+        '</select></label></div><p>把每腳全贏機率移到全輸，最低減至零。半贏、半輸、走盤和退款機率不變。此情景只測估算偏差。</p>'+
+        heading+line(active,'原有 ROI',v=>pct(v.roi,true))+line(active,'下調後 ROI',v=>pct(v.stressed,true),'pb-return')+
+        line(active,'下調後淨贏',v=>pct(v.stressedProfit))+line(active,'下調後全失',v=>pct(v.stressedWipeout))+
+        (note?'<p class="pb-caution">'+esc(note)+'</p>':'')+
+        (list?'<h4>相同選項 · 其他公式</h4><p>每注同為 '+money(test.unit)+'，總額隨注數改變。切換前請核對模擬金額。各公式按同一組賽果計算所有子注。</p>'+list:'')+
+        '<p>沿用場次獨立假設，未驗證獲利。未套用角球校準，缺資料的線留空。情景數值不會寫入你的模擬票。</p></section>';
     }
     function summary(groups,prepared) {
       const {ready,result,limits,legs}=prepared||results(groups);
@@ -1872,7 +1944,7 @@
         pair('預計派彩',x=>money(x.expectedPayout))+'</details>'+
         (comparison?'<p class="pb-fine">原模型　'+esc(lower+advice)+'</p>'+calibrationView(comparison):
           '<p class="'+(ok?'pb-good':'pb-caution')+'">'+esc(lower+advice)+'</p>')+
-        historyNote(config.systems,legs,result.formula);
+        compareView(legs,result)+historyNote(config.systems,legs,result.formula);
     }
     function slip() {
       const groups=current.selected;
@@ -2039,7 +2111,16 @@
           jump=true;
           break;
         case 'remove': picks.delete(id); formula=''; break;
-        case 'clear': picks.clear(); formula=''; break;
+        case 'clear': picks.clear(); formula=''; comparing=false;points=3;break;
+        case 'compare': comparing=!comparing;break;
+        case 'useFormula': {
+          const {ready,legs,formulas}=results(current.selected);
+          if (!comparing || !ready || !formulas.includes(side)) return refresh();
+          const proposal=engine.evaluate(legs,{stake:amount(),formula:side,now:clock()});
+          if (!proposal.ok) return refresh();
+          formula=side;
+          break;
+        }
         case 'minimum':
           stake=String(engine.limits(current.selected.map(s=>s.leg).filter(Boolean)).minStake);
           break;
@@ -2064,6 +2145,10 @@
         default: return;
       }
       draw();
+      if (cmd==='useFormula') {
+        query('.pb-compare-toggle')?.focus({preventScroll:true});
+        query('.pb-total')?.scrollIntoView({block:'start'});
+      }
       if (jump) query('.pb-picker')?.scrollIntoView({block:'nearest'});
     }
     function change(e) {
@@ -2085,6 +2170,7 @@
           break;
         case 'market': market=value; break;
         case 'formula': formula=value; break;
+        case 'points': if (['1','3','5'].includes(value)) points=+value; break;
         default: return;
       }
       refresh();
