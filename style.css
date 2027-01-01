@@ -189,3 +189,32 @@ dialog::backdrop {background:#0b1d4180; backdrop-filter:blur(3px)}
   .leg {font-size:12px}
 }
 @media(prefers-reduced-motion:reduce) {#refresh:disabled svg {animation:none}}
+
+/* A single session header stays outside both sport views. */
+.bar .brand svg{display:none}
+#sports{display:flex;align-items:stretch;padding:3px;border-radius:11px;background:var(--wash);border:1px solid var(--edge)}
+#sports button{min-height:34px;color:var(--muted);padding:0 clamp(9px,2.2vw,19px);font-size:14px;font-weight:620;white-space:nowrap;border-radius:8px}
+#sports button[aria-pressed=true]{background:var(--surface);color:var(--blue);box-shadow:0 1px 4px #15243523}
+#sports #pick-football[aria-pressed=true]{color:var(--sport)}
+#sports .icon{height:19px;width:19px}
+#pitch-sync,.viewing-football #sync{display:none}
+.viewing-football #pitch-sync{display:inline}
+.viewing-football{display:grid;grid-template-rows:auto minmax(0,1fr);width:100%;height:100vh;height:100dvh;overflow:hidden}
+.viewing-football .bar{width:min(100%,1468px)}
+#pitch-area{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#pitch-mount{min-width:0;min-height:0;flex:1;position:relative;overflow:hidden}
+#pitch-frame{position:absolute;inset:0;border:0;display:block;width:100%;height:100%;color-scheme:light dark}
+#pitch-notice{padding:10px 14px;background:var(--light);color:var(--ink);text-align:center;font-size:13px}
+#pitch-notice button{color:var(--blue);font-weight:650;min-height:30px;margin-left:12px}
+@media(max-width:540px){
+  .bar .brand{display:none}
+  .bar{gap:8px}
+  #lock{white-space:nowrap}
+  #refresh{font-variant-numeric:tabular-nums}
+}
+@media(max-width:360px){
+  #sports button{gap:4px;padding:0 7px;font-size:13px}
+  #sports .icon{height:16px;width:16px}
+  #refresh,.bar{gap:5px}
+  #lock:before{margin-right:2px}
+}

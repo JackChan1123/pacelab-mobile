@@ -54,6 +54,7 @@
   function lock(note='') {
     generation++;
     $('#screen').hidden=true;
+    window.pitchShell?.clear();
     if ($('#pools').open) $('#pools').close();
     window.vault?.lock();
     window.liveDetail?.clear();
@@ -86,7 +87,10 @@
     }
     return false;
   }
-  async function retrieve(first) {
+  function activity() {
+    if(snapshot&&!expired()) lastActivity=Date.now();
+  }
+  async function retrieve(first,manual=false) {
     if (busy || (!first && (!snapshot || expired()))) return;
     const token=generation;
     lastFetch=Date.now();
@@ -121,12 +125,15 @@
         warning='';
         notice();
       }
+      // The two encrypted football parts can change between race publications.
+      window.pitchShell?.update(d.library,activity,manual);
     } catch (err) {
       if (token!==generation) return;
       const message=err instanceof Error ? err.message : '載入失敗，請稍後重試。';
       if (first || err?.code==='KEY_CHANGED') lock(message);
       else {
         warning=message;
+        window.pitchShell?.offline();
         notice();
       }
     } finally {
@@ -256,7 +263,7 @@
     const d=snapshot, t=now();
     const previousDay=hkToday()!==instant(d.published).slice(0,10);
     $('#sync').textContent=clock(d.published,true);
-    $('#refresh').setAttribute('aria-label','上次發布 '+clock(d.published,true)+'，重新整理');
+    if(!window.pitchShell?.active)$('#refresh').setAttribute('aria-label','上次發布 '+clock(d.published,true)+'，重新整理');
     $('#stamp').textContent=(previousDay?dateTag(d.published)+' ':'')+clock(d.published,true)+' 發布 · 香港時間';
     $('#venue').textContent=({ST:'沙田 · 即場預測',HV:'跑馬地 · 即場預測'})[d.venue]||'即場預測';
     $('#date').textContent=d.date?d.date.replace(/-/g,' / '):'香港賽馬';
@@ -338,14 +345,12 @@
   $('#reveal').onclick=()=>showingPassword($('#password').type==='password');
   $('#lock').onclick=()=>lock();
   $('#live-follow').onclick=()=>{follow=true;render(true);};
-  $('#refresh').onclick=()=>retrieve(false);
+  $('#refresh').onclick=()=>retrieve(false,true);
   $('#pool').onclick=()=>{poolList();$('#pools').showModal();};
   $('#dismiss').onclick=()=>$('#pools').close();
   $('#pools').onclick=e=>{if(e.target===$('#pools'))$('#pools').close();};
   for (const event of ['pointerdown','keydown','touchstart','wheel']) {
-    document.addEventListener(event,()=>{
-      if (snapshot&&!expired()) lastActivity=Date.now();
-    },{passive:true,capture:true});
+    document.addEventListener(event,activity,{passive:true,capture:true});
   }
   window.addEventListener('pagehide',()=>lock());
   window.addEventListener('pace-show-live',()=>{if(snapshot && !expired()) render(false);});

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
@@ -11,19 +11,20 @@
   <title>PaceLab · 即場預測</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./style.css?rev=4">
-  <link rel="stylesheet" href="./research.css?rev=4">
-  <link rel="stylesheet" href="./replay.css?rev=4">
-  <link rel="stylesheet" href="./sections.css?rev=4">
-  <link rel="stylesheet" href="./live-detail.css?rev=4">
-  <link rel="stylesheet" href="./methods.css?rev=5">
-  <script defer src="./vault.js?rev=4"></script>
-  <script defer src="./research.js?rev=5"></script>
-  <script defer src="./replay.js?rev=4"></script>
-  <script defer src="./sections.js?rev=4"></script>
-  <script defer src="./methods.js?rev=5"></script>
-  <script defer src="./live-detail.js?rev=5"></script>
-  <script defer src="./app.js?rev=4"></script>
+  <link rel="stylesheet" href="./style.css?v=6">
+  <link rel="stylesheet" href="./research.css?v=6">
+  <link rel="stylesheet" href="./replay.css?v=6">
+  <link rel="stylesheet" href="./sections.css?v=6">
+  <link rel="stylesheet" href="./live-detail.css?v=6">
+  <link rel="stylesheet" href="./methods.css?v=6">
+  <script defer src="./vault.js?v=6"></script>
+  <script defer src="./research.js?v=6"></script>
+  <script defer src="./replay.js?v=6"></script>
+  <script defer src="./sections.js?v=6"></script>
+  <script defer src="./methods.js?v=6"></script>
+  <script defer src="./live-detail.js?v=6"></script>
+  <script defer src="./pitch-shell.js?v=6"></script>
+  <script defer src="./app.js?v=6"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
@@ -57,7 +58,7 @@
         <div class="brand"><svg aria-hidden="true"><use href="#horse"/></svg><span>Pace<b>Lab</b></span></div>
         <div class="private"><svg class="icon" aria-hidden="true"><use href="#padlock"/></svg>私人檢視</div>
         <h1>即場預測</h1>
-        <p>香港賽馬 · 雙線比較</p>
+        <p>香港賽馬與足球 · 雙線比較</p>
       </div>
       <form id="unlock">
         <label for="password">查看密碼</label>
@@ -83,11 +84,23 @@
     <header>
       <div class="wrap bar">
         <div class="brand"><svg aria-hidden="true"><use href="#horse"/></svg><span>Pace<b>Lab</b></span></div>
-        <button type="button" id="refresh" aria-label="重新整理"><span id="sync"></span><svg class="icon" aria-hidden="true"><use href="#refresh-mark"/></svg></button>
+        <div id="sports" role="group" aria-label="切換運動">
+          <button type="button" id="pick-racing" aria-pressed="true" aria-controls="race-shell">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 100 86"><use href="#horse"/></svg>賽馬
+          </button>
+          <button type="button" id="pick-football" aria-pressed="false" aria-controls="pitch-area">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path stroke-linejoin="round" d="M12 7l5 4-2 5H9l-2-5zM12 7V2M7 11 2.5 9M17 11l4.5-2M9 16l-3 4M15 16l3 4"/></svg>足球
+          </button>
+        </div>
+        <button type="button" id="refresh" aria-label="重新整理"><span id="sync"></span><span id="pitch-sync"></span><svg class="icon" aria-hidden="true"><use href="#refresh-mark"/></svg></button>
         <button type="button" id="lock"><svg class="icon" aria-hidden="true"><use href="#padlock"/></svg>鎖定</button>
       </div>
     </header>
-    <main class="wrap">
+    <section id="pitch-area" aria-label="足球研究" hidden>
+      <div id="pitch-notice" role="status" hidden><span id="pitch-message"></span><button id="pitch-retry" type="button" hidden>重試</button></div>
+      <div id="pitch-mount"></div>
+    </section>
+    <main class="wrap" id="race-shell">
       <nav id="sections" aria-label="功能分頁"></nav>
       <div id="live-view">
       <section class="meeting">

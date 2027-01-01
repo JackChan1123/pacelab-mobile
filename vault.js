@@ -89,7 +89,12 @@ window.vault=(()=>{
     if(!Array.isArray(snapshot.races)||!snapshot.pools?.WIN||
         !Number.isFinite(snapshot.published)||!Number.isFinite(snapshot.next))throw Error(invalid);
     check(epoch);
-    if(active&&snapshot.published<active.snapshot.published)throw Error('收到較舊快照，保留現有資料。');
+    // A football-only release can share the racing publication timestamp.
+    const previous=active?.snapshot;
+    if(previous && (snapshot.published<previous.published ||
+       (Number.isSafeInteger(previous.feedEpoch) &&
+        (!Number.isSafeInteger(snapshot.feedEpoch) || snapshot.feedEpoch<previous.feedEpoch))))
+      throw Error('收到較舊快照，保留現有資料。');
     active={snapshot,stamp,key,keyTag};
     return snapshot;
   }
@@ -131,9 +136,13 @@ window.vault=(()=>{
   }
   async function archive(kind,day){
     const library=active?.snapshot.library;
-    if(!library||!['research','replay'].includes(kind))throw Error('暫無資料。');
-    const ref=kind==='research'?library.research:library.replay?.[day];
-    return portion(ref,kind);
+    if(!library||!['research','replay','football','footballStudy'].includes(kind))throw Error('暫無資料。');
+    const ref=kind==='replay'?library.replay?.[day]:library[kind];
+    const epoch=generation;
+    const result=await portion(ref,kind);
+    check(epoch);
+    if(kind!=='replay'&&ref!==active.snapshot.library?.[kind])throw Error('資料已更新，請重新讀取。');
+    return result;
   }
   async function unlock(password){
     lock();

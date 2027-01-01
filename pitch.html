@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>PaceLab · 足球雙線研究</title>
+  <link rel="stylesheet" href="./pitch-base.css?v=6">
+  <link rel="stylesheet" href="./pitch.css?v=6">
+  <script defer src="./pitch-panels.js?v=6"></script>
+  <script defer src="./pitch-gaps.js?v=6"></script>
+  <script defer src="./pitch-ui.js?v=6"></script>
+  <script defer src="./pitch-bridge.js?v=6"></script>
+</head>
+<body>
+  <header><div class="wrap topbar">
+    
+    <nav aria-label="足球研究">
+      <a href="#matches" aria-current="page"><i data-icon="pitch"></i>逐場分析</a>
+      <a href="#ideas"><i data-icon="list"></i>試算候選</a>
+      <a href="#forward"><i data-icon="clock"></i>前瞻核算</a>
+      <a href="#research"><i data-icon="chart"></i>模型回測</a>
+      <a href="#method"><i data-icon="book"></i>資料與方法</a>
+    </nav>
+    <div class="tools">
+      
+      <button class="bare" id="reload" aria-label="重讀加密快照" title="重讀加密快照"><i data-icon="refresh"></i></button>
+      <button class="bare" id="theme" aria-label="切換深淺色" title="切換深淺色"></button>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <div class="intro">
+      <div><h1>足球雙線研究</h1><p class="meta" id="description"></p></div>
+      <div id="freshness">
+        <button id="sync-status" type="button" aria-expanded="false" aria-controls="sync-detail">檢查加密快照</button>
+        <span id="generated"></span>
+      </div>
+    </div>
+    <p id="sync-error" role="status" hidden></p>
+    <div class="card" id="sync-detail" hidden></div>
+    <button id="release-note" class="text" hidden></button>
+    <div id="competition" hidden>
+      <div class="seg" id="competition-tabs" role="group" aria-label="聯賽群組">
+        <button data-competition="main" aria-pressed="true">五大聯賽 <small id="main-games"></small></button>
+        <button data-competition="extended" aria-pressed="false">擴充聯賽 · F7 <small id="extended-games"></small></button>
+      </div>
+      <p>切換群組會同時切換逐場預測、試算候選、前瞻核算及回測。</p>
+      <p id="competition-note" hidden></p>
+    </div>
+    <p id="loading" role="status">等待已解鎖的研究資料…</p>
+    <noscript>請啟用 JavaScript 以瀏覽足球儀表板。</noscript>
+    <div id="study" hidden>
+      <div id="matches">
+        <aside class="card" aria-label="選擇賽事">
+          <div class="panel-head"><h2>賽事 <small id="count"></small></h2><select id="league" aria-label="篩選聯賽"></select></div>
+          <label class="search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off" aria-label="搜尋球隊、編號或日期" placeholder="球隊、編號或日期"></label>
+          <div id="phase" class="seg" role="group" aria-label="賽事類型">
+            <button data-phase="all" aria-pressed="true">全部</button>
+            <button data-phase="live" aria-pressed="false">賽前快照</button>
+            <button data-phase="history" aria-pressed="false">歷史重建</button>
+          </div>
+          <label class="availability"><span id="current-model"></span>
+            <select id="availability" aria-label="按主客和預測篩選賽事">
+              <option value="">不限</option>
+              <option value="both">兩線齊備</option>
+              <option value="odds">有賠率線</option>
+              <option value="sport">無賠率線</option>
+            </select>
+          </label>
+          <div id="fixtures" role="group" aria-label="賽事列表"></div>
+        </aside>
+        <section id="detail" aria-label="逐場分析">
+          <div class="card pitch">
+            <svg aria-hidden="true" viewBox="0 0 1000 224" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M500 0V224 M0 25H133V199H0 M0 68H50V156H0 M133 76a39 39 0 0 1 0 72 M1000 25H867V199H1000 M1000 68H950V156H1000 M867 76a39 39 0 0 0 0 72"/>
+              <circle cx="500" cy="112" r="81"/>
+              <path stroke-width="5" stroke-linecap="round" d="M500 112h.1M113 112h.1M887 112h.1"/>
+            </svg>
+            <p id="match-date"></p>
+            <h2 id="teams"></h2>
+            <p id="origin"></p>
+          </div>
+          <div id="match-tools">
+            <label>預測版本 <select id="live-version" aria-label="預測版本"></select></label>
+            <span id="version-note"></span>
+            <button id="squad-toggle" class="outline" aria-expanded="false" aria-controls="squad">陣容與傷停</button>
+          </div>
+          <div class="card" id="news-state" hidden></div>
+          <section class="card" id="impact-state" hidden aria-label="球員資料與主客和變動"></section>
+          <section class="card" id="exposure" hidden aria-label="英超預計上陣時間">
+            <h3>F14 · 英超預計上陣時間</h3>
+            <div id="exposure-info"></div>
+            <details id="exposure-list">
+              <summary>查看兩隊所有候選球員</summary>
+              <div class="filterbar">
+                <select id="exposure-team" aria-label="查看球隊球員"></select>
+                <select id="exposure-order" aria-label="預計上陣排序">
+                  <option value="minutes">按預計分鐘</option>
+                  <option value="p_start">按正選機率</option>
+                  <option value="p_sub">按後備上陣機率</option>
+                  <option value="p_absent">按未上陣機率</option>
+                </select>
+              </div>
+              <div id="exposure-grid"></div>
+            </details>
+          </section>
+          <section class="card" id="peer-state" hidden aria-label="F9 海外報價">
+            <h3>F9 · 海外主客和報價</h3>
+            <div id="peer-context"></div>
+            <details id="peer-odds"><summary>逐家原價及去水機率</summary><div id="peer-grid"></div></details>
+            <button id="peer-gap" class="text" hidden>比較本場馬會和海外報價 ↓</button>
+          </section>
+          <div class="card" id="squad" hidden></div>
+          <div id="picker" aria-label="選擇玩法">
+            <div id="shortcuts"></div>
+            <select id="market" aria-label="全部玩法"></select>
+          </div>
+          <div id="breakdown" class="card" aria-live="polite"></div>
+        </section>
+        <div id="empty" class="card" hidden><h2>找不到賽事</h2><p>請更改聯賽，或清除搜尋條件。</p><button id="reset" class="outline">清除篩選</button></div>
+      </div>
+      <section class="card" id="directions" aria-labelledby="dir-title" hidden>
+        <div class="panel-head">
+          <h2><span id="dir-title">賽前聯合機率</span> <small id="dir-fixture"></small></h2>
+          <div class="filterbar">
+            <select id="dir-pair" aria-label="事件組合"></select>
+            <select id="dir-cell" aria-label="比較結果"></select>
+          </div>
+        </div>
+        <p id="dir-label"></p>
+        <div id="dir-view"></div>
+        <p class="table-note" id="dir-note"></p>
+      </section>
+      <section class="card" id="dependency" aria-labelledby="dep-title" hidden>
+        <div class="panel-head">
+          <h2><span id="dep-title">三項事件組合</span> <small id="dep-fixture"></small></h2>
+          <div class="filterbar" id="dep-controls">
+            <label>全場入球 2.5 <select id="dep-goals"><option value="1">大</option><option value="0">細</option></select></label>
+            <label>角球 10.5 <select id="dep-corners"><option value="1">大</option><option value="0">細</option></select></label>
+            <label>犯規 24.5 <select id="dep-fouls"><option value="1">大</option><option value="0">細</option></select></label>
+          </div>
+        </div>
+        <div id="dep-cards" aria-live="polite"></div>
+        <p class="table-note">差距為三項聯合機率減獨立乘積。相關係數按三對「大」事件計算，介乎 −1 與 1。沒有已核實的組合報價，這些機率不作派彩、回報或投注候選。</p>
+        <details id="dep-choices"><summary>八個組合的機率比較</summary><div id="dep-grid"></div></details>
+      </section>
+      <section class="card" id="joint" aria-label="事件關聯" hidden>
+        <div class="panel-head">
+          <h2>事件關聯 <small id="joint-fixture"></small></h2>
+          <div class="actions">
+            <select id="joint-version" aria-label="關聯研究版本"></select>
+            <select id="joint-window" hidden aria-label="關聯研究測試樣本">
+              <option value="base">原測試</option>
+              <option value="next">季中外推</option>
+            </select>
+            <select id="joint-pair" aria-label="事件組合"></select>
+          </div>
+        </div>
+        <div id="joint-view"></div>
+        <details id="joint-scores"><summary>所有組合的測試分數</summary><div id="joint-metrics"></div></details>
+      </section>
+      <section id="ideas" class="card">
+        <div class="panel-head">
+          <h2>試算候選 <small id="idea-version"></small></h2>
+          <div class="actions">
+            <select id="scope" aria-label="候選範圍">
+              <option value="live">賽前有效快照</option>
+              <option value="history">歷史重建</option>
+            </select>
+            <select id="idea-market" aria-label="候選玩法"></select>
+            <select id="agreement" aria-label="候選模型">
+              <option value="both">兩線同選</option>
+              <option value="either">任一線</option>
+              <option value="odds">有賠率線</option>
+              <option value="sport">無賠率線</option>
+            </select>
+          </div>
+        </div>
+        <div id="caution" hidden></div>
+        <div id="shortlist"></div>
+      </section>
+      <section id="gap" class="card" aria-label="主客和報價比較" hidden>
+        <div class="panel-head"><h2>主客和報價比較 <small id="gap-count"></small></h2>
+          <select id="gap-match" aria-label="主客和價差場次"></select>
+        </div>
+        <div id="gap-summary"></div>
+        <p id="gap-times" class="table-note"></p>
+        <details id="gap-details">
+          <summary>馬會與海外價差 · 模型估算</summary>
+          <div id="gap-group" class="seg" role="group" aria-label="價差比較方式">
+            <button data-basis="side" aria-pressed="true">按主客和</button>
+            <button data-basis="price" aria-pressed="false">按馬會賠率</button>
+          </div>
+          <div id="gap-options"></div>
+          <p class="table-note" id="gap-source"></p>
+          <h3>有賠率線 · 同一選項換價試算</h3>
+          <div id="gap-models"></div>
+          <p class="table-note" id="gap-method"></p>
+        </details>
+      </section>
+      <section id="forward" class="card" aria-label="足智彩前瞻核算">
+        <div class="panel-head"><h2>足智彩前瞻核算</h2><span id="forward-count"></span></div>
+        <div id="archive-controls" class="filterbar" hidden>
+          <label>版本 <select id="ledger-version"></select></label>
+          <label>時點 <select id="ledger-window"></select></label>
+          <label>玩法 <select id="ledger-market"></select></label>
+          <label>模型 <select id="ledger-line">
+            <option value="">兩線及市場</option><option value="odds">有賠率</option><option value="sport">無賠率</option>
+            <option value="market">去水市場</option>
+          </select></label>
+        </div>
+        <div id="archive-status"></div>
+        <h3 id="return-title">已結算試算 · 損益與 ROI</h3>
+        <div id="settled"></div>
+        <section id="forward-scoring" aria-label="足智彩核對後的預測評分">
+          <h3>全樣本預測評分 <small>包括沒有選注的場次</small></h3>
+          <div id="forward-metrics"></div>
+        </section>
+        <details id="recent" hidden>
+          <summary>近期封存與核算進度</summary>
+          <div id="recent-list"></div>
+        </details>
+      </section>
+      <section id="research" class="card" aria-label="模型回測">
+        <div class="panel-head">
+          <h2>模型回測</h2>
+          <div class="actions">
+            <select id="test-market" aria-label="回測玩法"></select>
+            <select id="test-league" hidden aria-label="主客和回測聯賽"></select>
+            <select id="test-model" aria-label="回測模型"></select>
+            
+          </div>
+        </div>
+        <div class="filterbar" id="versions">
+          <label>研究版本 <select id="test-version"></select></label>
+          <label id="sample-control" hidden>樣本 <select id="test-window">
+            <option value="base">原測試</option>
+            <option value="next">季中外推</option>
+          </select></label>
+          <a class="text" href="#rolling" id="rolling-link" hidden>逐季重訓 ↓</a>
+          <a class="text" href="#stress" id="stress-link" hidden>調價測試 ↓</a>
+          <a class="text" href="#diagnosis" id="diagnosis-link" hidden>主客和虧損分析 ↓</a>
+        </div>
+        <div id="version-info"></div>
+        <p id="period"></p>
+        <details id="version-contrast" hidden>
+          <summary>各版本的雙線回測</summary>
+          <div id="editions"></div>
+        </details>
+        <div id="bench"></div>
+        <div id="paired" hidden></div>
+        <details id="dep-score" hidden>
+          <summary>三項事件 · 聯合分布與獨立對照</summary>
+          <div id="dep-report"></div>
+        </details>
+        <details id="mix-study" hidden>
+          <summary>F10 模型權重 · 驗證季選擇</summary>
+          <div id="mix-report"></div>
+        </details>
+        <details id="transfer-study" hidden>
+          <summary>F12 跨聯賽訓練 · 和局與勝負比較</summary>
+          <div class="filterbar">
+            <label>評分樣本 <select id="transfer-sample">
+              <option value="all">無賠率線 · 所有可核實賽果</option>
+              <option value="matched">雙線 · 有完整報價</option>
+            </select></label>
+          </div>
+          <div id="transfer-report"></div>
+        </details>
+        <details id="pool-study" hidden>
+          <summary>F13 多季校準 · 參數誤差與逐年比較</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="pool-line">
+              <option value="odds">有賠率</option>
+              <option value="sport">無賠率</option>
+            </select></label>
+            <label id="pool-benchmark">逐年對照 <select id="pool-base">
+              <option value="f8">同場 F8</option>
+              <option value="market">同場去水市場</option>
+            </select></label>
+          </div>
+          <div id="pool-report"></div>
+        </details>
+        <details id="peer-study" hidden>
+          <summary>F9 主客和 · 海外報價配對和選注條件</summary>
+          <div id="peer-report"></div>
+        </details>
+        <details id="exposure-study" hidden>
+          <summary>F14 英超球員 · 上陣時間與正選估算誤差</summary>
+          <div id="exposure-report"></div>
+        </details>
+        <details id="annual-study" hidden>
+          <summary>F16 七季重訓 · 當年、前一年與兩代平均</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="annual-line">
+              <option value="odds">有賠率</option>
+              <option value="sport">無賠率</option>
+            </select></label>
+            <label>目標 <select id="annual-target">
+              <option value="metrics">主客和</option>
+              <option value="dependency">三項事件組合</option>
+            </select></label>
+            <label>對照 <select id="annual-base"></select></label>
+          </div>
+          <div id="annual-report"></div>
+        </details>
+        <details id="path-study" hidden>
+          <summary>F15 追分角球、犯規與賽事過程比較</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="path-line">
+              <option value="odds">有賠率</option>
+              <option value="sport">無賠率</option>
+            </select></label>
+            <select id="path-event" aria-label="賽事過程或事件目標"></select>
+          </div>
+          <div id="path-report"></div>
+          
+        </details>
+        <details id="quality-study" hidden>
+          <summary>F17 預期入球 · 同一架構加入 xG 的效果</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="quality-line">
+              <option value="odds">有賠率</option>
+              <option value="sport">無賠率</option>
+            </select></label>
+            <label>評估項目 <select id="quality-target">
+              <option value="nll">主客和與大細平均</option>
+              <option value="had">主客和</option>
+              <option value="over">入球大細 2.5</option>
+              <option value="joint">主客和 × 入球大細</option>
+              <option value="exact">完整比分</option>
+              <option value="calibration">機率校準</option>
+            </select></label>
+          </div>
+          <div id="quality-report"></div>
+        </details>
+        <details id="calibration" hidden>
+          <summary>主客和 · 預測機率與實際比例</summary>
+          <div class="filterbar">
+            <label>模型 <select id="cal-model"></select></label>
+            <span id="cal-error"></span>
+          </div>
+          <div id="cal-detail"></div>
+        </details>
+        <details id="policies" hidden>
+          <summary>主客和 · 選注及風險測試</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="risk-line">
+              <option value="odds">有賠率</option>
+              <option value="sport">無賠率</option>
+            </select></label>
+            <span id="risk-context"></span>
+          </div>
+          <div id="risk-table"></div>
+        </details>
+      </section>
+      <section id="rolling" class="card" aria-label="逐季重訓" hidden>
+        <div class="panel-head">
+          <h2>逐季重訓 <small id="roll-context"></small></h2>
+          <div class="actions">
+            <select id="roll-version" hidden aria-label="逐季重訓版本"></select>
+            <select id="roll-line" aria-label="逐季重訓模型">
+              <option value="odds">有賠率</option>
+              <option value="sport">無賠率</option>
+            </select>
+            <select id="roll-policy" aria-label="逐季選注規則">
+              <option value="raw5">原機率</option>
+              <option value="cal5" selected>校準機率</option>
+              <option value="lower5">校準後加保守門檻</option>
+              <option value="cal5_cap">校準後每日首注</option>
+            </select>
+          </div>
+        </div>
+        <div id="roll-summary"></div>
+        <p class="diagnosis-copy">每個測試季用上一季做驗證及校準，模型只用再前一季及更早的資料訓練。沿用 +5% 門檻，每注一單位。此歷史測試源自開發期觀察，與上方的固定訓練期、季中外推及足智彩封存分開。<span id="roll-extra"></span></p>
+        <div id="roll-group" class="seg" role="group" aria-label="逐季重訓比較方式">
+          <button data-group="season" aria-pressed="true">按球季</button>
+          <button data-group="period" aria-pressed="false">按期間</button>
+          <button data-group="league" aria-pressed="false">按聯賽</button>
+        </div>
+        <div id="roll-results"></div>
+        <p class="table-note">NLL 按同場比較，愈低愈好。收市估算僅計已配對的報價，保留原價，以收市去水機率估算淨回報。剔除最佳一天或一季後重新計算餘下注項的 ROI，可看出回報是否集中。按季區間整季重抽 4,000 次，至少須有五季資料及四季有注。零注或缺資料時以破折號表示。各期間有重疊，請勿相加。</p>
+        <details id="roll-dependency" hidden>
+          <summary>F8 三項事件 · 各季聯合與獨立 NLL</summary>
+          <div id="roll-dep-table"></div>
+        </details>
+      </section>
+      <section id="stress" class="card" aria-label="主客和賠率壓力測試" hidden>
+        <div class="panel-head">
+          <h2>主客和賠率壓力測試 <small>海外歷史模擬</small></h2>
+          <div class="actions">
+            <select id="stress-version" aria-label="調價研究版本"></select>
+            <select id="stress-line" aria-label="調價研究線"></select>
+            <select id="stress-policy" aria-label="調價選注規則"></select>
+            <select id="stress-period" aria-label="調價測試期間"></select>
+            <select id="stress-scenario" aria-label="三價水位情境"></select>
+          </div>
+        </div>
+        <div id="stress-summary"></div>
+        <p class="diagnosis-copy" id="stress-note"></p>
+        <div id="stress-table"></div>
+        <p class="table-note">固定模型預測和三項相對價格，按設定水位調整海外 Bet365 非收市報價。若任何一項改價後的十進制賠率不高於 1，整場略過。各情境可用場數可能不同。試算沒有使用足智彩歷史報價。減少注數可以減少累積虧損，不能證明每注更可靠。</p>
+        <details id="stress-compare">
+          <summary>各水位的重選注數與回報</summary>
+          <div id="stress-grid"></div>
+          <p class="table-note">水位為主、和、客三價倒數之和減一。原盤水位若高於設定值，該場價格會上升。保留率按可評場次的原注計算。不同情境、時期、版本及政策有重疊，回報不可相加。</p>
+        </details>
+      </section>
+      <section id="diagnosis" class="card" aria-label="主客和虧損分析" hidden>
+        <div class="panel-head">
+          <h2>主客和虧損分析 <small>F1 · 海外歷史重建</small></h2>
+          <div class="actions">
+            <select id="diagnosis-line" aria-label="分析模型">
+              <option value="odds">有賠率線</option><option value="sport">無賠率線</option>
+            </select>
+            <select id="diagnosis-group" aria-label="分析分組">
+              <option value="price">按投注賠率</option><option value="rank">按熱門程度</option>
+              <option value="side">按主客和</option><option value="edge">按估算回報</option>
+              <option value="league">按聯賽</option><option value="season">按球季</option>
+              <option value="vig">按賠率水位</option>
+            </select>
+          </div>
+        </div>
+        <div id="diagnostics"></div>
+        <details id="attribution" hidden>
+          <summary>F1 與 F2 · 同場選擇及損益變化</summary>
+          <div class="filterbar">
+            <label>對照方式 <select id="attrib-group">
+              <option value="groups">選擇變化</option>
+              <option value="switches">改選方向</option>
+              <option value="season">球季</option>
+              <option value="league">聯賽</option>
+            </select></label>
+            <span id="attrib-context"></span>
+          </div>
+          <div id="attrib-results"></div>
+        </details>
+      </section>
+      <section id="method" class="card">
+        <h2>資料與方法</h2>
+        <div id="notes"></div>
+        <p class="update-note">手機在前景自動檢查加密快照。可按上方重新整理，或查看最近成功更新時間。取盤與核算由 Mac 處理，睡眠或離線期間可能延遲。</p>
+        <div class="copy">
+          <div><h3>兩條線如何比較？</h3>
+            <p>有賠率線會讀取市場資料。無賠率線獨立使用賽事資料，不讀取當場或往仗賠率，亦不以市場機率作學習目標。只有在評估回報時才配對所列賠率。任何一線缺資料均不沿用另一線的預測。</p>
+            <p>首選指機率最高的結果，分歧以無賠率減有賠率的百分點表示。打和賠率是機率的倒數。讓球盤另計贏半、走盤和輸半。</p>
+          </div>
+          <div><h3>如何理解回報？</h3>
+            <p>一般玩法以模型機率乘十進制賠率再減一，估算每注淨回報率。每線每場每玩法只選估算最高且達 +5% 的一項，以一單位試算。機率最高的一項未必符合條件。</p>
+            <p>回測 ROI 是模擬淨損益除以總投注額。95% 區間按比賽日期重抽樣 1,000 次，下注日少於 30 天時不列區間。同場多種玩法結果相關，回報不能直接相加。冷門波膽等高賠率選項對機率估計誤差尤其敏感。</p>
+          </div>
+        </div>
+        
+        
+      </section>
+    </div>
+  </main>
+  <footer class="wrap"><span>只供研究。歷史試算不代表日後回報，不會自動落注。</span></footer>
+</body>
+</html>
