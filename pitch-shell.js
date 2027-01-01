@@ -4,7 +4,7 @@
 window.pitchShell=(()=>{
   const $=id=>document.getElementById(id);
   const keys=['football','footballStudy'];
-  const frameUrl=new URL('./pitch.html?v=14',document.baseURI);
+  const frameUrl=new URL('./pitch.html?v=15',document.baseURI);
   let refs=null,visible=false,epoch=0,frame=null,ready=null,displayed='',pending='';
   let keepAlive=null,retry=false,raceScroll=0;
   function announce(message='',canRetry=false) {

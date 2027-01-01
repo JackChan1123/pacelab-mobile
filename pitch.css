@@ -1025,6 +1025,14 @@ footer a{color:var(--blue-deep)}
 .football-studies .fs-table :is(td,th) {height:40px;padding-block:7px}
 .football-studies .fs-table :is(td,th):not(:first-child,:last-child) {padding-inline:9px}
 .football-studies h3 {font-size:15px;margin-top:18px;color:var(--ink)}
+.football-studies details {margin-top:12px;border-block-start:1px solid var(--line)}
+.football-studies summary {padding:12px var(--pad) 0;cursor:pointer;font-weight:600;font-size:13px;color:var(--blue-deep)}
+.football-studies.fs32 {padding-block:0}
+.football-studies.fs32 details {border:0;margin:0}
+.football-studies.fs32 details[open] {padding-bottom:var(--pad)}
+.football-studies.fs32 summary {padding:15px var(--pad);color:var(--ink);font-size:15px}
+.football-studies.fs32 summary .count {margin-left:5px;display:inline-block}
+.football-studies.fs32 .fs-note:first-of-type {margin-top:0}
 @media (max-width:920px) {
   .football-studies .fs-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
   .football-studies .fs-stats div {padding:11px}
@@ -1073,6 +1081,16 @@ footer a{color:var(--blue-deep)}
   .football-studies .fs-controls:has([data-fs=risk]) label:last-child {grid-column:auto}
   .football-studies .fs-controls:has([data-fs=pair]) label:has([data-fs=threshold]):last-child {grid-column:1/-1}
   .football-studies .fs-controls:has([data-fs=risk]) {gap:7px 10px}
+  .football-studies .seg:has([data-fs-page="f31"]) {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .football-studies .fs-controls:has([data-fs=review]) {gap:7px 10px}
+  .football-studies .fs-controls label:has([data-fs=window],[data-fs=review]) {grid-column:1/-1}
+  .football-studies .fs-controls:has([data-fs=review]) label:has([data-fs=window]) {order:2}
+  .football-studies .fs-controls:has([data-fs=review]) label:has([data-fs=bucket]) {order:3}
+}
+@media (max-width:760px) {
+  .football-studies .fs-pressure .fs-table tr {grid-template-columns:46px repeat(2,minmax(0,1fr));align-items:center;gap:8px}
+  .football-studies .fs-pressure .fs-table tbody tr th {grid-column:auto;font-size:12px}
+  .football-studies .fs-pressure .fs-table tbody tr td {font-size:12px}
 }
 
 #acc-review {scroll-margin-top:18px}

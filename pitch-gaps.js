@@ -277,7 +277,8 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
       const advice=player?'球員模型計算全中、落空及退款三種結果。以馬會逐項派彩為準，零分鐘無法確定沒有後備上陣。':
         observe?'F19 只評估無賠率線的預測。':'候選門檻為該線預計 ROI 至少 +5%，雙線需同時達標。兩類統計有重疊，請分開比較。';
       box.innerHTML='<p><strong>'+r.matches+' 場 · '+r.targets+' 項有預測</strong>，其中 '+r.verified+
-        ' 項已核實輸贏，'+r.refunds+' 項退款。'+(observe?'只作觀察，沒有入選回報。':
+        ' 項已核實輸贏，'+r.refunds+' 項退款。'+(Number.isInteger(r.review)&&r.review>0?
+        '另有 '+r.review+' 項賽果記錄有分歧，暫不計入回報。':'')+(observe?'只作觀察，沒有入選回報。':
           r.frozen+' 場在封存時已鎖定篩選規則。較早紀錄只評估預測。')+'</p>'+
         '<div class="sg-scorecards">'+metrics.map(x=>'<div class="'+x.rule+'"><b>'+(labels[x.rule]||'雙線同選')+'</b>'+
           (observe?'':'<span>入選 '+x.selected+' · 已結 '+x.bets+' · 中 '+x.won+'</span>'+
@@ -367,7 +368,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
 
   const views = new WeakMap();
   const lineNames = {sport:'無賠率', odds:'有賠率'};
-  const titles = {f23:'場地天氣', f24:'同場關聯', f25:'過關回測', f26:'指定球員', f27:'出勤入球', f30:'角球風險'};
+  const titles = {f23:'場地天氣', f24:'同場關聯', f25:'過關回測', f26:'指定球員', f27:'出勤入球', f30:'角球風險', f31:'主客和'};
   const esc = x => String(x ?? '—').replace(/[&<>"']/g, c => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
   }[c]));
@@ -887,6 +888,197 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
       accuracy30(total,data,false)+riskRows30(data,false)+caution+end;
   }
 
+  const periods31 = {rolling:'原測試 · 2024/25–2025/26',extension:'季中外推 · 2026/27'};
+  const strategies31 = {f31:'F31',f9cal:'F9 校準',f9:'F9 原始',mean:'三模型等權',f8:'F8',f20:'F20',guard:'F31 保守',agree:'F31 保守＋一致'};
+  const views31 = {pressure:'原價及水位壓力',paired:'固定選項的機率偏差',stability:'回報與時間穩定性',closing:'收市對照 · CLV',groups:'賠率及方向分組',scores:'全樣本預測評分'};
+  const slice31 = (r,line,period) => r?.lines?.[line]?.[period]?.periods?.[period==='rolling'?'test':'extension'];
+  const strategiesFor31 = p => p?.pressure?.original?.strategies;
+  const sample31 = (r,l,p) => strategiesFor31(slice31(r,l,p))?.f31?.reselected;
+  const lines31 = r => ['odds','sport'].filter(l=>Object.keys(periods31).some(p=>strategiesFor31(slice31(r,l,p))));
+  const profit31 = v => v?.bets>0 ? pct(v.roi,true) : '—';
+  const units31 = v => finite(v) ? fmt(v,2,true) : '—';
+  const roi31 = v => finite(v?.bets) ? (v.bets>0 ? count(v.bets)+' 注 · '+profit31(v) : '0 注 · 無 ROI') : '欠資料';
+  const odds31 = x => finite(x)?fmt(x,2):'—';
+  const money31 = x => finite(x)?fmt(x,5,true):'—';
+  const gapCI31 = pair => Array.isArray(pair)&&pair.length===2&&pair.every(finite)?
+    pair.map(v=>fmt(v*100,2)).join(' 至 ')+' 百分點':'—';
+  function overview31(r) {
+    const odds=sample31(r,'odds','rolling'), next=sample31(r,'odds','extension');
+    const pure=sample31(r,'sport','rolling'), extension=sample31(r,'sport','extension');
+    const intro = ['F31 · 主客和。只按海外 Bet365 非收市價回放，不能視為馬會投注 ROI。'];
+    if (odds?.bets>0 && odds.dates<30) intro.push('有賠率線原測試僅 '+count(odds.bets)+' 注、'+count(odds.dates)+' 日，樣本不足以確認盈利。');
+    if (next?.bets===0) intro.push('其外推沒有達標注，無從計算 ROI。');
+    if (pure?.roi<0 && extension?.roi<0) intro.push('無賠率線兩段均錄得虧損。');
+    return '<h3>F31 原價選注 · 兩段分開核算</h3>'+
+      cards([['有賠率 · 原測試',roi31(odds)],['有賠率 · 外推',roi31(next)],['無賠率 · 原測試',roi31(pure)],['無賠率 · 外推',roi31(extension)]])+
+      note(intro.join(''));
+  }
+
+  function pricing31(period,key,obs) {
+    const rows=[['原價',roi31(obs),roi31(obs)]];
+    const stats = (name,v) => [name,count(v?.bets),odds31(v?.mean_price),pct(v?.p),pct(v?.hit),gap(v?.bias),pct(v?.ev,true),gap(v?.ev_error)];
+    const estimates=[stats('原價',obs)],changes=[];
+    let dropped=0;
+    for (const level of [108,110,113,116]) {
+      const alt=period.pressure[level]?.strategies?.[key];
+      if (!alt) continue;
+      const {fixed,reselected:re}=alt;
+      rows.push([level+'%',roi31(fixed),roi31(re)]);
+      estimates.push(stats(level+'%',re));
+      if (re?.bets===0) dropped++;
+      const compared = alt.original_bets>0 || re?.bets>0;
+      changes.push([level+'%',count(alt.original_bets),count(alt.skipped_bets),
+        alt.original_bets>0?pct(alt.retention):'—',compared?units31(alt.price_delta):'—',compared?units31(alt.selection_delta):'—']);
+    }
+    const warning = dropped===4 && obs?.bets>0 ? '四個水位按新價重選均為零注，固定回報只供比較。' : '';
+    return note('保留預測，只改三價倒數和。固定欄沿用原注，重選欄按新價再套用原規則。'+warning)+
+      '<div class="fs-pressure">'+table('F31 主客和價格壓力',['水位','固定 · 注數及 ROI','重選 · 注數及 ROI'],rows,'原價')+'</div>'+
+      note('任一新價不高於 1，整場略過。模擬水位不代表實際可買價格。')+
+      (changes.length?'<details id="fs31-changes"><summary>改價與重選的淨盈虧變化</summary>'+
+        table('F31 改價與重新選注的影響',['水位','原注數','略過原注','留存率','改價影響','重選影響'],changes)+
+        note('每注一單位。改價影響比較有效原注在改價前後的總盈虧，重選影響再比較重選與固定的總盈虧。留存率以全部原注為分母。')+'</details>':'')+
+      '<details id="fs31-estimates"><summary>各水位重選後的命中率與預測偏差</summary>'+
+      table('F31 逐檔重選偏差',['水位','注數','均價','預計命中','命中率','機率偏差','預計 ROI','回報誤差'],estimates)+
+      note('偏差及回報誤差均為估計減實際，正值代表高估。')+'</details>';
+  }
+
+  function bias31(strategy,label) {
+    const v=strategy?.same_side;
+    if (!v?.n) return note('此方法沒有入選項目可供逐注比較。');
+    const rows = [['原方法 · '+label,'original'],['F31 同一選項','f31']].map(([name,k])=>[
+      name,precision(v[k+'_nll']),gap(v[k+'_bias']),gapCI31(v.ci?.date?.[k+'_bias']),
+      gap(v[k+'_ev_error']),gapCI31(v.ci?.date?.[k+'_ev_error'])]);
+    return note('在 '+count(v.n)+' 個原選項固定同一場、同一方向和同一價格，比較兩份預測。F31 不重選，這裏比較的是該選項命中與否的二元 NLL。')+
+      table('F31 固定方向的逐注偏差',['模型','二元 NLL','機率偏差','偏差 95% 區間','回報估值誤差','誤差 95% 區間'],rows,'F31 同一選項')+
+      note('F31 減原方法的 NLL 差 '+precision(v.delta_nll,true)+'，按日重抽 95% 區間 '+interval(v.ci?.date?.delta_nll,precision)+'。負差表示 F31 較好。')+
+      note('機率偏差為預測機率減命中率。回報估值誤差為預計淨回報減實際淨回報。正值表示高估。');
+  }
+  function closing31(q) {
+    if (!(q?.closing_n>0)) return note('沒有可核對的收市報價樣本。');
+    return cards([['可配對收市價',count(q.closing_n)+' 注'],['收市去水估值',pct(q.closing_roi,true)],
+      ['去水機率變化',gap(q.move_p)],['配對注實際 ROI',pct(q.actual_on_closing_roi,true)]])+
+      note('CLV 以同一選項的收市去水機率乘原價再減一估算。原先同批的比例去水估值為 '+pct(q.fair_on_closing_roi,true)+'。機率變化為收市減原先，只作事後核對。')+
+      table('F31 全部原注的模型與去水估值',['原注','模型預計 ROI','比例去水估值','冪次去水估值','實際 ROI'],
+        [[count(q.bets)+' 注',pct(q.ev,true),pct(q.fair_roi,true),pct(q.power_roi,true),profit31(q)]])+
+      note('收市資料未用於選注。去水估值取決於所用方法，與真正成交回報有別。');
+  }
+
+  function stability31(q,paired) {
+    if (!(q?.bets>0)) return note('沒有入選注，無法評估回報或波動。');
+    const rows = [['日',q.dates,q.without_best_date,q.ci?.date],['季',q.seasons,q.without_best_season,q.ci?.season]].map(([title,n,omit,ci])=>
+      ['按'+title,count(n),interval(ci?.roi,pct),omit?.removed && title==='季'?season(omit.removed):omit?.removed,
+        count(omit?.remaining),omit?.remaining>0?pct(omit.roi,true):'—']);
+    const ref = strategies31[paired?.reference];
+    return cards([['實際淨 ROI',profit31(q)],['盈虧單位',units31(q.profit)],['日終最大回撤',fmt(q.drawdown,2)],['虧損日 / 入選日',count(q.losing_dates)+' / '+count(q.dates)]])+
+      table('F31 按日期及球季重抽',['區間','活躍組數','ROI 95% 區間','剔除最佳','餘下注數','餘下 ROI'],rows)+
+      note('按日及按季分別重抽。少於 30 個活躍日或 4 個活躍季，不報相應區間。最佳日或季按總淨利選出，再移除整組檢查結果是否集中。')+
+      (ref&&finite(paired.per_match_delta)?note('按全部可比賽事計算，包括沒有下注的場次。與 '+ref+' 相比，每場淨利差 '+money31(paired.per_match_delta)+' 單位，按日 95% 區間 '+interval(paired.ci?.date?.delta,money31)+'。'):'');
+  }
+
+  function groups31(groups,grouping) {
+    const ranges = {
+      price:{lt2:'低於 2','2_3':'2 至低於 3','3_5':'3 至低於 5','5_8':'5 至低於 8',ge8:'8 或以上'},
+      side:{H:'主勝',D:'和局',A:'客勝'},split:{high:'高分歧',ordinary:'一般'}
+    };
+    const rows = Object.entries(ranges[grouping]).filter(([id])=>groups?.[id]).map(([id,label])=>{
+      const v=groups[id];
+      return [label,count(v.bets),count(v.wins),odds31(v.mean_price),pct(v.p),pct(v.hit),gap(v.bias),
+        pct(v.ev,true),profit31(v),units31(v.bets>0?v.profit:null)];
+    });
+    return table('F31 分組選注偏差',['分組','注數','命中','均價','預計命中','命中率','預測減命中','預計 ROI','實際 ROI','淨盈虧'],rows)+
+      note('各分類都以本策略在原價下選中的項目計算。正偏差表示高估命中率。一注會同時屬於賠率、方向和模型分歧三個類別，各類不能相加。');
+  }
+
+  function scores31(p) {
+    const full=p.full;
+    if (!full?.n) return note('此線沒有完整預測可評分。');
+    const rows=Object.entries(strategies31).filter(([k])=>finite(full[k]?.nll)).map(([k,name])=>{
+      const m=full[k];
+      return [name,precision(m.nll),fmt(m.brier,5),pct(m.top1),k==='f31'?'基準':precision(m.f31_minus_nll,true),
+        k==='f31'?'—':interval(full.paired_ci?.date?.[k],precision)];
+    });
+    return table('F31 全樣本主客和預測',['模型','三項 NLL','Brier','首選命中','F31 減本列 NLL','差值 95% 區間'],rows,'F31')+
+      note('全樣本評分包含沒有模擬下注的場次，按日重抽區間。F31 減本列為負，代表 F31 在相同場次的三項 NLL 較好，未必改善投注回報。');
+  }
+
+  function had31(r,s) {
+    const f=filters();
+    const view=f.add(s,'review','分析',Object.entries(views31));
+    const line=f.add(s,'hadLine','預測線',lines31(r).map(k=>[k,lineNames[k]]));
+    const period=f.add(s,'window','時段',Object.entries(periods31).filter(([k])=>strategiesFor31(slice31(r,line,k))));
+    const p=slice31(r,line,period),strategies=strategiesFor31(p);
+    const pickSet=view==='paired'?['f9cal','mean','f9','f8','f20']:Object.keys(strategies31);
+    const choices=pickSet.filter(k=>strategies[k]).map(k=>[k,strategies31[k]]);
+    const key=view==='scores'?'':f.add(s,view==='paired'?'reference':'rule',view==='paired'?'固定選項':'選注方法',choices);
+    const group=view==='groups'?f.add(s,'bucket','分組',[['price','原賠率'],['side','主和客'],['split','模型分歧']]):'';
+    const method=strategies[key], q=method?.reselected;
+    const controls=f.render();
+    const scope=note(lineNames[line]+'線 · '+periods31[period]+' · 賽程 '+count(p.total)+' 場，完整預測 '+count(p.full?.n)+' 場，有效三價 '+count(p.pressure.original.eligible)+' 場。'+
+      (line==='odds'?'F8 和 F20 使用過 Bet365 非收市價，預測與結算來源有重疊。':'賠率只用於選注及評價，沒有用作模型輸入。'));
+    let body;
+    if (view==='scores') body=scores31(p);
+    else if (!method) body=note('未有完整策略記錄。');
+    else if (view==='pressure') body=pricing31(p,key,q);
+    else if (view==='paired') body=bias31(method,strategies31[key]);
+    else if (view==='closing') body=closing31(q);
+    else if (view==='groups') body=groups31(method.groups,group);
+    else body=stability31(q,method.paired);
+    const label = key && method ? '<h3>'+esc(strategies31[key])+' · 原價 '+esc(roi31(q))+'</h3>':'';
+    const rule = key==='guard' || key==='agree' ? note('保守規則還須扣除 1.645 倍模型不確定度後達標。'+
+      (key==='agree'?'一致規則另要求三個母模型對同一方向的估計回報均非負。':'')+'未達標不改選第二項。'):'';
+    return overview31(r)+controls+scope+label+rule+body+
+      note('每場最多一注，選估計淨回報最高且達 '+pct(r.threshold)+' 的方向。沒有入選注時 ROI 留空。'+
+        (finite(r.dashboard_rows)?'跨季完整樣本及配價對照共 '+count(r.dashboard_rows)+' 行逐場評分，當中有重複賽事。':''));
+  }
+
+  const targets32 = {CHL15_90:'全場細 15.5 角 ≥ 90%',HAD:'主客和機率首選',CHL14_90:'全場細 14.5 角 ≥ 90%',
+    CHL13_90:'全場細 13.5 角 ≥ 90%',CHL15_95:'全場細 15.5 角 ≥ 95%'};
+  function cross32(r,s) {
+    if (!Array.isArray(r?.rows) || !r.rows.length) return '';
+    let rows = r.rows.filter(x=>x && finite(x.n) && x.target in targets32);
+    if (!rows.length) return '';
+    const f = filters();
+    const choose = (field,label,options) => {
+      const available = options.filter(([key])=>rows.some(x=>String(x[field])===key));
+      const selected = f.add(s,'cross_'+field,label,available);
+      rows = rows.filter(x=>String(x[field])===selected);
+    };
+    choose('scope','配對',[['day','同日'],['league_day','同日同聯賽']]);
+    choose('version','版本',Object.entries(populations30));
+    choose('line','預測線',Object.entries(lineNames));
+    choose('season','測試季',unique30(rows.map(x=>x.season)).sort().map(y=>[String(y),year30(y)]));
+    choose('target','目標',Object.entries(targets32));
+    const v = rows[0];
+    if (!v) return '';
+    const gates = Array.isArray(r.decision)?r.decision.filter(t=>typeof t?.candidate==='boolean'):[];
+    const gate = v.scope==='day' && gates.find(x=>x.line===v.line && x.target===v.target && x.version===v.version);
+    const passed = gates.filter(d=>d.candidate).length;
+    const status = gates.length?count(passed)+' / '+count(gates.length)+' 主組通過':'未完成評估';
+    const totals = '累計配對 '+count(r.pairs??totals30(r.rows,'selected'))+' 組，可核對 '+count(totals30(r.rows,'n'))+
+      ' 組。不同方案會重用賽事，不能視為獨立樣本。';
+    const intro = '<div class="football-studies card fs32"><details id="fs32-review"><summary>F32 · 跨場關聯對照 <span class="count">'+status+'</span></summary>'+
+      note('解封後探索 · '+totals+'缺同期馬會報價，不估計歷史 ROI。')+f.render();
+    const end = '</details></div>';
+    if (!v.n || !v.models?.f32 || !v.models?.[v.reference]) return intro+note('這組欠缺完整配對成績。')+end;
+    const models = {original:'原模型 · 獨立',f30:'F30 · 獨立',f32:'F32 · 關聯修正'};
+    const rows32 = Object.entries(models).filter(([k])=>v.models[k]).map(([k,label])=>{
+      const m=v.models[k];
+      return [label,pct(m.hit),pct(m.wipeout),pct(m.both_lost),precision(m.joint?.nll),precision(m.survival?.nll)];
+    });
+    const comparison = [['四種結果',v.joint],['兩場同中與否',v.survival]].map(([name,m])=>[
+      name,precision(m?.delta,true),interval(m?.ci,precision),interval(m?.adjusted_ci,precision)]);
+    const desc = gate ? (gate.candidate?'這個主組通過兩期門檻。':'這個主組未通過兩期門檻。'):'此為探索分組，不計入主組通過數。';
+    return intro+cards([['可核對 / 入選',count(v.n)+' / '+count(v.selected)],['有效週數',count(v.weeks)],
+      ['至少一場失守',pct(v.wipeout)],['兩場同失',pct(v.both_lost)]])+
+      table('F32 同批配對的聯合機率',['模型','估兩場同中','估至少一失','估兩場同失','四格 NLL','同中 NLL'],rows32,models.f32)+
+      note('四格為兩場同中、只中第一場、只中第二場或兩場同失。以下 NLL 差是 F32 減「'+models[v.reference]+'」，負數較好。')+
+      table('F32 以英國曆週分組的差值區間',['評分','NLL 差','95% 區間','八組校正後區間'],comparison)+
+      note(desc+'每個主要同日組須在兩期各有 200 對和 20 個有效週，兩項校正區間上限均低於零，失守與同失偏差不增加，並通過訓練檢查。')+
+      note('以 '+season(r.train)+' 擬合關聯。同一英國日內按預定次序相鄰配對，落單不補，'+
+        '並在同一聯賽內另配一次。區間按英國曆週分組，少於 12 週或沒有變異時留空。'+
+        (finite(r.dashboard_rows)?'各模型與目標共 '+count(r.dashboard_rows)+' 行評分。':''))+end;
+  }
+
   function render(el,state) {
     const r = state.data || {};
     const pages = [];
@@ -896,24 +1088,28 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (lines26(r.f26).length) pages.push(['f26',scorers]);
     if (lines27(r.f27).length) pages.push(['f27',players27]);
     if (ready30(r.f30)) pages.push(['f30',corners30]);
-    if (!pages.length) {
+    if (lines31(r.f31).length) pages.push(['f31',had31]);
+    const extra = cross32(r.f32,state.f32);
+    if (!pages.length && !extra) {
       if (el.firstChild) el.replaceChildren();
       state.html = '';
       return;
     }
-    if (!state.page) state.page = pages.some(([k])=>k==='f30')?'f30':pages[0][0];
-    const [key,component] = pages.find(([k])=>k===state.page) || pages[0];
+    if (!state.page && pages.length) state.page = pages.some(([k])=>k==='f31')?'f31':pages.some(([k])=>k==='f30')?'f30':pages[0][0];
+    const [key,component] = pages.find(([k])=>k===state.page) || pages[0] || [];
     state.current = key;
     const tabs = pages.map(([k])=>'<button type="button" data-fs-page="'+k+'" aria-pressed="'+(k===key)+'">'+
         '<span>'+k.toUpperCase()+'</span>'+titles[k]+'</button>').join('');
-    const html = '<div class="football-studies card"><div class="panel-head"><h2>延伸研究</h2>'+
+    const html = (component?'<div class="football-studies card"><div class="panel-head"><h2>延伸研究</h2>'+
       '<div class="seg" role="group" aria-label="研究項目">'+tabs+'</div></div>'+
       '<div class="fs-alert">解封後探索 · 歷史重建，尚未經獨立賽前驗證</div>'+
-      component(r[key],state[key])+'</div>';
+      component(r[key],state[key])+'</div>':'')+extra;
     if (state.html===html && el.firstElementChild) return;
     const active = el.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const opened = new Set([...el.querySelectorAll('details[open]')].map(d=>d.id));
     const offsets = Array.from(el.querySelectorAll('.fs-table'),t=>t.scrollLeft);
     el.innerHTML = html;
+    el.querySelectorAll('details').forEach(d=>{d.open=opened.has(d.id);});
     state.html = html;
     if (active) {
       const next = [...el.querySelectorAll('[data-fs],[data-fs-page]')].find(b=>
@@ -927,11 +1123,11 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (!el) return;
     let state = views.get(el);
     if (!state) {
-      state = {f23:{},f24:{},f25:{},f26:{},f27:{},f30:{}};
+      state = {f23:{},f24:{},f25:{},f26:{},f27:{},f30:{},f31:{},f32:{}};
       views.set(el,state);
       el.addEventListener('change',e=>{
         if (!e.target.matches('select[data-fs]')) return;
-        state[state.current][e.target.dataset.fs] = e.target.value;
+        state[e.target.closest('#fs32-review')?'f32':state.current][e.target.dataset.fs] = e.target.value;
         render(el,state);
       });
       el.addEventListener('click',e=>{
@@ -1606,9 +1802,13 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
       }
       const model=alias?forecast?.asian:forecast?.splits?.[k];
       const predictions = {};
+      const sameTime=part=>part&&['captured_at','expires_at','kickoff'].every(t=>
+        !Object.hasOwn(part,t)||when(part[t])===when(m[t]));
+      const aligned=sameTime(forecast)&&(!split||sameTime(model)&&
+        model.line===split.line&&engine.validBook(k,model.prices)&&sides.every(s=>model.prices[s]===book[s]));
       for (const line of ['odds','sport']) {
-        if (exclude[line]) continue;
-        const p=split ? (model?.line==null||model.line===split.line?model?.[line]:null) :
+        if (exclude[line]||!aligned) continue;
+        const p=split ? model[line] :
           (forecast?.predictions?.[line]??forecast?.[line])?.[k];
         if (p && engine.validProbabilities(k,p)) predictions[line]=p;
       }

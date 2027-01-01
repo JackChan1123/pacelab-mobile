@@ -39,6 +39,15 @@
   const versionGroup = id => id==='F19'?'other':id==='F7'||id==='F30-EXT'?'extended':'main';
   const cornerVersion = id => id==='F30'||id==='F30-EXT';
   const cornerMarket = k => ['CHD','FHC','CHL','CHH','CHA','FCH','CFH','CFA'].includes(k.split(':')[0]);
+  function exactSplit(m,offer,prediction) {
+    if (!offer||!prediction) return false;
+    if (!live(m)) return prediction.line==null||prediction.line===offer.line;
+    const sides=Object.keys(offer.prices||{});
+    return Number.isFinite(offer.line)&&prediction.line===offer.line&&sides.length===2&&
+      Object.keys(prediction.prices||{}).length===sides.length&&
+      sides.every(k=>Number.isFinite(offer.prices[k])&&offer.prices[k]>1&&prediction.prices[k]===offer.prices[k])&&
+      ['captured_at','expires_at','kickoff'].every(k=>!Object.hasOwn(prediction,k)||Date.parse(prediction[k])===Date.parse(m[k]));
+  }
   const cohort = id => id.endsWith('-XI') || ['F6','F7','F9','F11','F14','F18','F19','F22'].includes(id)?id:'main';
   const pending = m => live(m) && (!Number.isFinite(Date.parse(m.kickoff)) || Date.parse(m.kickoff)>Date.now());
   const trial = {id:'F19',title:'市場基準／球隊往績試驗，未驗證',
@@ -258,7 +267,7 @@
       // rates or a prediction from another version, even on incomplete inputs.
       const clone = (base,p) => {
         if (!base) return;
-        if (p?.line!=null && p.line!==base.line) p=null;
+        if (!exactSplit(m,base,p)) p=null;
         return {prices:base.prices,line:base.line,odds:p?.odds,sport:p?.sport};
       };
       const splits = Object.fromEntries(Object.entries(m.splits||{}).map(([k,a])=>[k,clone(a,v?.splits?.[k])]));
@@ -594,7 +603,7 @@
         const v=version==='F1'?m:m.versions?.[version];
         const grade=v&&splitFor(v,key);
         const book=quote&&{line:quote.line,prices:quote.prices};
-        if (book&&grade&&(grade.line==null||grade.line===quote.line)) {
+        if (book&&exactSplit(m,quote,grade)) {
           book.sport=grade.sport;
           book.odds=grade.odds;
         }
@@ -711,7 +720,7 @@
         const v = id==='F1' ? m : m.versions?.[id];
         const graded = splitFor(m,market);
         return lines.filter(line=>!blockedLine(m,id,line) &&
-          (graded ? !!(v && splitFor(v,market)?.[line]) :
+          (graded ? !!(v && exactSplit(m,graded,splitFor(v,market)) && splitFor(v,market)?.[line]) :
           !!(v?.predictions||v)?.[line]?.[market]));
       };
       $('live-version').innerHTML = [...allVersions.keys()].filter(id=>!combined||versionGroup(id)===groupOf(m)).map(id=>{
