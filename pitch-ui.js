@@ -36,8 +36,9 @@
   const groupOf = m => other(m)?'other':extended(m)?'extended':'main';
   const byGroup = {main:'F1',extended:'F7',other:'F19'};
   const editionOf = m => byGroup[groupOf(m)];
-  const versionGroup = id => id==='F19'?'other':id==='F7'||id==='F30-EXT'?'extended':'main';
-  const cornerVersion = id => id==='F30'||id==='F30-EXT';
+  const versionGroup = id => id==='F19'?'other':['F7','F30-EXT','F34'].includes(id)?'extended':'main';
+  const cornerVersion = id => ['F30','F30-EXT','F34'].includes(id);
+  const halfCorner = k => ['FCH','CFH','CFA','FHC'].includes(k.split(':')[0]);
   const cornerMarket = k => ['CHD','FHC','CHL','CHH','CHA','FCH','CFH','CFA'].includes(k.split(':')[0]);
   function exactSplit(m,offer,prediction) {
     if (!offer||!prediction) return false;
@@ -59,7 +60,7 @@
   const scoreOnly=(id,k)=>id==='F17'||rotationModel(id)||(id==='F20'&&!['CHL:10.5','FOUL:24.5'].includes(k));
   const exploratory=id=>id==='F20'||rotationModel(id)||cornerVersion(id);
   const postTitles={F20:'聯賽攻守後驗與和局傾向',F22:'正選輪換與比分','F22-XI':'已公布正選與比分',
-    F30:'F1 角球風險校準','F30-EXT':'F7 角球風險校準'};
+    F30:'F1 角球風險校準','F30-EXT':'F7 角球風險校準',F34:'擴充聯賽半場角球'};
   function limitedMarkets(id) {
     if (['F8','F16'].includes(id)) return ['HAD','FHA','HFT','HIL:2.5','CHL:10.5','FOUL:24.5'];
     return ['F9','F11','F11-XI','F12','F13','F14','F18'].includes(id)?['HAD']:null;
@@ -381,7 +382,7 @@
     const searchKey = s => s.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f\s]/g,'');
     const teamName = (m,side) => m[side+'_ch'] || m[side];
     let limited=limitedMarkets(liveId);
-    const supportedMarket=k=>cornerVersion(liveId)?cornerMarket(k):scoreOnly(liveId,k)?mainScoreMarkets.has(k.split(':')[0]):!limited||limited.includes(k);
+    const supportedMarket=k=>liveId==='F34'?halfCorner(k):cornerVersion(liveId)?cornerMarket(k):scoreOnly(liveId,k)?mainScoreMarkets.has(k.split(':')[0]):!limited||limited.includes(k);
     const hkTime = stamp => new Date(stamp).toLocaleString('sv-SE',{timeZone:'Asia/Hong_Kong',dateStyle:'short',timeStyle:'short'});
     const searchIndex = matches.map(m => searchKey([m.home,m.away,m.home_ch,m.away_ch,m.front_id,m.league,leagueName(m.league),m.date,
       m.tournament_ch,finite(Date.parse(m.kickoff))?hkTime(m.kickoff):'',editionOf(m)].join(' ')));
@@ -427,15 +428,23 @@
     restore('availability');
     $('phase').hidden=combined||isOther;
     if (combined||isOther) phase='all';
-    $('current-model').textContent=combined?'主客和預測':liveId+' · 主客和預測';
-    const hasLine=(m,line)=>['H','D','A'].every(k=>finite(m.predictions?.[line]?.HAD?.[k])) &&
-      Object.keys(probability(m,line,'HAD')).length===3;
+    const cornerFilter=!combined&&cornerVersion(liveId);
+    const grades = p => ['win','half_win','push','half_loss','loss'].map(f=>p?.[f]);
+    const validGrades = p => grades(p).every(x=>finite(x)&&x>=0&&x<=1) && Math.abs(grades(p).reduce((x,y)=>x+y)-1)<0.001;
+    const filterLabel=cornerFilter?(liveId==='F34'?'半場角球預測':'角球預測'):'主客和預測';
+    $('current-model').textContent=(combined?'':liveId+' · ')+filterLabel;
+    availability.setAttribute('aria-label','按'+filterLabel+'篩選賽事');
+    const hasLine=(m,line)=>cornerFilter?
+      Object.keys(m.predictions?.[line]||{}).some(k=>supportedMarket(k)&&Object.keys(probability(m,line,k)).length===2)||
+      Object.entries(m.splits||{}).some(([k,g])=>supportedMarket(k)&&Object.keys(g[line]||{}).length===2&&
+        Object.values(g[line]).every(validGrades)):
+      ['H','D','A'].every(k=>finite(m.predictions?.[line]?.HAD?.[k])) && Object.keys(probability(m,line,'HAD')).length===3;
     const presence=matches.map(m=>{
       const odds=hasLine(m,'odds'), sport=hasLine(m,'sport');
       return {odds,sport,both:odds&&sport};
     });
     $('empty').querySelector('h2').textContent=matches.length?'找不到賽事':'這組聯賽尚未有逐場資料';
-    $('empty').querySelector('p').textContent=matches.length?'請更改聯賽、主客和預測篩選，或清除搜尋條件。':'如有已發布的研究成績，可直接查看下方回測。';
+    $('empty').querySelector('p').textContent=matches.length?'請更改聯賽、'+filterLabel+'篩選，或清除搜尋條件。':'如有已發布的研究成績，可直接查看下方回測。';
     $('reset').hidden=!matches.length;
 
     const priceState=m=>!hasQuote(m)?'未有報價':stale(m)?'過期':'有報價';
@@ -503,7 +512,7 @@
       if (cornerVersion(liveId)) {
         const supported=k=>published.includes(k)||lines.some(line=>!!m.splits?.[k]?.[line]);
         keys.sort((a,b)=>Number(supported(b))-Number(supported(a)));
-        if (!keys.length) keys.push('CHL:10.5');
+        if (!keys.length) keys.push(liveId==='F34'?'FCH:4.5':'CHL:10.5');
       }
       $('market').innerHTML = values(keys,k=>k==='HDC' ? '讓球 · 主 '+handicap(m.asian.line) : marketName(k));
       $('all-lines').hidden=!pending(m);
@@ -559,8 +568,6 @@
     const splitFor = (m,k) => k==='HDC' ? m.asian : m.splits?.[k];
     const isHandicap = k => ['HDC','FHH','CHD','FHC'].includes(k.split(':')[0]);
     const handicap = x => (x>0 ? '+' : '')+number(x);
-    const grades = p => ['win','half_win','push','half_loss','loss'].map(f=>p?.[f]);
-    const validGrades = p => grades(p).every(x=>finite(x)&&x>=0&&x<=1) && Math.abs(grades(p).reduce((x,y)=>x+y)-1)<0.001;
     const splitSide = (key,a,side) => isHandicap(key) ? rivals[side]+' '+handicap(side==='H'?a.line:-a.line) : label(key,side)+' '+number(a.line);
 
     // The table and shortlist share a price gate. Missing or stale prices must
@@ -583,10 +590,24 @@
         return (v.win+v.half_win/2)*(prices[k]-1)-v.loss-v.half_loss/2;
       };
       const pick = line => {
+        if (id==='F34') return null;
         const k = top(keys,k=>ev(line,k));
         return k != null && ev(line,k)>=0.05 ? k : null;
       };
-      return {a,p,keys,prices,valid,hasPrices,ev,pick};
+      return {a,p,keys,prices,valid,hasPrices,ev,pick,observation:id==='F34'};
+    }
+    // In the all-markets browser, identify the separate observation explicitly.
+    // Never mix grades or fill a single missing F7 line from another model.
+    function halfObservation(m,key,view) {
+      if (!halfCorner(key)||editionOf(m)!=='F7'||!pending(m)||
+          (!combined&&liveId!=='F7')||lines.some(l=>Object.keys(view.p[l]||{}).length)) return;
+      const v=m.versions?.F34;
+      if (!v) return;
+      const a=m.splits?.[key];
+      if (a&&!exactSplit(m,a,v.splits?.[key])) return;
+      const sample={...m,predictions:v.predictions,splits:v.splits};
+      const alt=analysisFor(sample,key,'F34');
+      if (alt.keys.some(k=>lines.some(l=>finite(chance(alt,l,k))))) return alt;
     }
     function showCornerReview(m,key) {
       const panel=$('corner-review');
@@ -653,6 +674,7 @@
       if (stale(m)) return '報價過期';
       if (!view.valid(k)) return '未有報價';
       if (!view.hasPrices) return '報價未齊';
+      if (view.observation) return 'F34 觀察';
       if (other(m)) return line==='odds'?'市場參考':'低信心試算';
       const edge=view.ev(line,k);
       if (!finite(edge)) return '資料不足';
@@ -668,6 +690,7 @@
       const best=view.pick(line), q=view.valid(k)?number(view.prices[k]):stale(m)?'過期':'暫缺';
       const action=stale(m)?'報價過期，暫不建議':!view.hasPrices?'未有完整報價，暫不建議':
         other(m)?(line==='odds'?'市場參考，沒有獨立投注優勢':'低信心，僅試算，不列候選'):
+        view.observation?'觀望　F34 尚在驗證，不列首選':
         best!=null?'試算候選　'+esc(selection(key,view,best))+' @ '+number(view.prices[best])+' · '+evText(view.ev(line,best)):
         '觀望　'+(finite(view.ev(line,k))?'預計淨 ROI 未達 +5%':'資料不足');
       return head+'<div><b>'+esc(selection(key,view,k))+'</b><strong>'+pct(chance(view,line,k))+'</strong></div>'+
@@ -682,7 +705,7 @@
         const sides=pair(l=>'<b class="'+l+'">'+lineLabels[l]+'</b>');
         const name=teamName(m,'home')+' 對 '+teamName(m,'away');
         const game=across?'<button class="text" data-ticket="'+index+'">'+esc(name)+' ↗</button><small>'+
-          esc([m.front_id,hkTime(m.kickoff).slice(5),combined?editionOf(m):liveId,
+          esc([m.front_id,hkTime(m.kickoff).slice(5),view.observation?'F34 觀察':combined?editionOf(m):liveId,
             liveId==='F22'&&m.versions?.F22?.rotation?.source==='missing'?'僅球隊基準':'',marketName(key)].filter(Boolean).join(' · '))+'</small>':'';
         const point=l=>view.ev(l,k);
         const profit=l=>finite(point(l))?(point(l)>0?'+':point(l)<0?'−':'')+'$'+number(Math.abs(point(l)*10)):'—';
@@ -726,7 +749,7 @@
       $('live-version').innerHTML = [...allVersions.keys()].filter(id=>!combined||versionGroup(id)===groupOf(m)).map(id=>{
         const ok = available(id);
         const subset=limitedMarkets(id);
-        const note=cornerVersion(id)&&!cornerMarket(market)?'僅角球':scoreOnly(id,market)&&!mainScoreMarkets.has(market.split(':')[0])?(id==='F20'?'未涵蓋此盤':'全場入球玩法'):
+        const note=id==='F34'&&!halfCorner(market)?'僅半場角球':cornerVersion(id)&&!cornerMarket(market)?'僅角球':scoreOnly(id,market)&&!mainScoreMarkets.has(market.split(':')[0])?(id==='F20'?'未涵蓋此盤':'全場入球玩法'):
           subset&&!subset.includes(market)?(subset.length===1?'僅主客和':'限六項玩法'):
           !ok.length?'暫缺':ok.length===1?'僅'+lineLabels[ok[0]]:'';
         const title=id===liveId?'':allVersions.get(id).title;
@@ -743,6 +766,16 @@
       if (cornerVersion(liveId)) $('version-note').textContent=supported.length?
         fixtureVersion.title+' · 同價試算，過往只驗證角球機率。過關仍按原版本選注。':
         '此盤缺少可校準的角球預測。可切換版本或查看其他盤口。';
+      if (liveId==='F34') $('version-note').textContent=supported.length?
+        'F34 觀察 · 兩線各按自身全場角球分布推算。校準期均選用訓練期半場佔比 45.93%，改善尚未確定，暫不列首選或過關。':
+        'F34 只在有核實賽果樣本及同線 F7 分布的聯賽提供半場角球試算。';
+      if (liveId==='F7'&&!supported.length&&halfObservation(m,market,analysisFor(m,market))) {
+        const link=document.createElement('button');
+        link.id='see-half-corners';link.className='text';
+        link.textContent='查看 F34 半場角球觀察 ↗';
+        link.onclick=()=>reload(source,study,'extended',{id:m.id,market,version:'F34'});
+        $('version-note').append('　',link);
+      }
       $('cross-form').hidden=!(liveId==='F19'&&crossTrial(m));
       if (liveId==='F19') {
         const c=m.form_counts;
@@ -965,7 +998,8 @@
         let any=false;
         for(const key of list) {
           if(pool.value&&key.split(':')[0]!==pool.value || lineFilter.value&&poolKey(m,key)!==lineFilter.value) continue;
-          const view=analysisFor(m,key);
+          const original=analysisFor(m,key);
+          const view=best?original:halfObservation(m,key,original)||original;
           if(!view.keys.length) continue;
           if (!best) {
             const n=boardRows.length;
@@ -1055,6 +1089,10 @@
       if (!button) return;
       const selected=visibleRows[Number(button.dataset.ticket)];
       if (!selected || !pending(selected.m)) {drawBoard();return;}
+      if (selected.view.observation) {
+        reload(source,study,'extended',{id:selected.m.id,market:selected.key,version:'F34'});
+        $('detail').scrollIntoView({block:'start'});return;
+      }
       $('league').value=availability.value=$('search').value='';
       phase='all';active=selected.i;market=selected.key;pricesView=false;ticketView=true;
       switchBoard('match');renderList();showAll=true;renderMatch();

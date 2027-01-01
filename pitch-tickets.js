@@ -19,6 +19,7 @@
   };
   const goalLegs=new Set('HAD FHA HHA FTS BTTS CRS FCS HFT OOE TTG HIL FHL HLH HLA FLH FLA'.split(' '));
   const cornerLegs=new Set('CHL CHH CHA FCH CFH CFA'.split(' '));
+  const halfLeagues=new Set('D2 E1 N1 P1 SP2 德乙 英冠 荷甲 葡超 西乙'.split(' '));
   const size=12;
   const timeOk=(m,now)=>m.same_game?.source==='HKJC' && m.same_game?.schema==='SG1' &&
     date(m.captured_at)<=date(m.same_game.captured_at) && date(m.same_game.captured_at)<=now &&
@@ -57,6 +58,38 @@
     }
     return Object.keys(joint).length?joint:null;
   }
+  function halfEstimate(m,o) {
+    const h=o.half,legs=o.legs;
+    if (h?.version!=='F34'||m.same_game.version!=='F7'||(m.group&&m.group!=='extended')||
+        m.scope==='other'||(m.league&&!halfLeagues.has(m.league))||
+        o.reason||!Array.isArray(legs)||![2,3].includes(legs.length)) return null;
+    const kinds=[];
+    for (const pair of legs) {
+      if (!Array.isArray(pair)||pair.length!==2||!pair.every(s=>typeof s==='string'&&s.length)) return null;
+      const [market,side]=pair,k=market.split(':')[0];
+      if (cornerLegs.has(k)) {
+        if (!/^[A-Z]{3}:\d+\.5$/.test(market)||!['O','U'].includes(side)) return null;
+      } else if (!goalLegs.has(k)) return null;
+      kinds.push(k);
+    }
+    if (!kinds.some(k=>['FCH','CFH','CFA'].includes(k))||
+        new Set(legs.map(([k])=>k)).size!==legs.length||
+        h.cross!==kinds.some(k=>goalLegs.has(k))||(o.cross!=null&&o.cross!==h.cross)) return null;
+    const half={cross:h.cross};
+    const prob=x=>Number.isFinite(x)&&x>=0&&x<=1;
+    for (const line of lines) {
+      // Preserve the original SG1 decision, even when its supplied data are invalid.
+      if (o[line]!=null) continue;
+      const x=h[line],a=x?.marginals;
+      if (!prob(x?.p)||!prob(x.independent)||!Array.isArray(a)||a.length!==legs.length||
+          !a.every(prob)||x.p>Math.min(...a)+1e-8||x.p<a.reduce((s,p)=>s+p,1-a.length)-1e-8||
+          Math.abs(x.independent-a.reduce((s,p)=>s*p,1))>1e-8) continue;
+      const p=x.p;
+      half[line]={p,marginals:a,independent:x.independent,ev:Number(p.toFixed(9))*o.price-1,
+        fair:p>0&&Number.isFinite(1/p)?1/p:null};
+    }
+    return half.odds||half.sport?half:null;
+  }
   function score(m,o,now,version='F26') {
     if (!timeOk(m,now)||!(date(o.updated_at)<=date(m.same_game.captured_at)&&now<date(o.expires_at))||
         !Number.isFinite(o.price)||o.price<=1) return;
@@ -90,11 +123,20 @@
       named?'球員試算':reference?'往績試算':o.cross?'跨類試算':pass.length?labels[pass[0]]+'達標':!complete?'缺一線':'觀望';
     // Compare a sealed mixed estimate only after freezing every SG1 decision.
     const joint=mixedEstimate(m,o,stats);
-    return {m,o,stats,complete,both,chance,qualifies,advice,named,active,pass,picked,compare,version,joint};
+    return {m,o,stats,complete,both,chance,qualifies,advice,named,active,pass,picked,compare,version,joint,
+      half:halfEstimate(m,o)};
   }
   const opt=(v,t)=>'<option value="'+esc(v)+'">'+esc(t)+'</option>';
   function drawLine(row,line) {
     const x=row.stats[line];
+    if (row.half) {
+      const h=row.half[line],d=h||x;
+      const title=labels[line]+'<small>'+(x?'SG1':'F34')+'</small>';
+      return '<div class="sg-metric sg-half-line '+line+'"><b>'+title+'</b>'+
+        (d?'<span>全中率 <strong>'+pct(d.p)+'</strong></span>'+
+          '<span>公平賠率 <strong>'+fixed(x?1/x.p:h.fair)+'</strong></span>'+
+          '<span>預計 ROI <strong>'+signed(d.ev)+'</strong></span>':'<span>未有估算</span>')+'</div>';
+    }
     if (!x) return '<div class="sg-metric '+line+'"><b>'+labels[line]+'</b><span>未有估算</span></div>';
     return '<div class="sg-metric '+line+'"><b>'+labels[line]+'</b><span>'+(row.named?'全中機率':'機率')+' <strong>'+pct(x.p)+'</strong></span>'+
       '<span>預計 ROI <strong class="'+(x.ev>=0?'pos':'neg')+'">'+signed(x.ev)+'</strong></span>'+
@@ -131,12 +173,21 @@
       (!picked.confirmed?'正選待確認':picked.confirmed+' 人已確認正選，共指定 '+picked.count+' 人')+
       '。任一指定球員沒有上場則整組退款。只供研究。':
       row.named?(picked&&!row.active?'球員資料已失效。保留有效組合報價。':compare?version+' 暫無估算，展開可看另一版本。':'指定球員的身分或近期上陣紀錄不足，暫無估算。'):
+      row.half?'F34 半場角球 · 按 F7 全場角球分布及歷史半場比例估計。條件分配調節未通過驗證。'+
+        (row.half.cross?'入球與角球之間仍假設獨立。':'')+'回測證據有限，只供研究，不列建議。':
       o.reason?'個別關次未能完整核實。':!stats.sport&&!stats.odds?'未有足夠資料估計全部關次。':
       m.same_game.version==='F19'?'球隊往績試算。馬會單項去水價不足以估計完整路徑。':
       row.joint?'主列為 SG1，入球與角球假設獨立。F33 另估計兩類之間的關聯。':
       o.cross?'入球與角球分開估計，兩類之間暫假設獨立。只供研究。':'';
     let body='';
-    for (const line of lines) if(stats[line]) {
+    for (const line of lines) if(stats[line]||row.half?.[line]) {
+      if (row.half) {
+        const h=row.half[line],d=h||o[line];
+        body+='<div class="sg-detail '+line+'"><b>'+(h?'F34':'SG1')+' · '+labels[line]+'</b>'+
+          '<span>各關機率依次為 '+d.marginals.map(pct).join('、')+'。</span>'+
+          '<span>假設各關獨立時全中率 '+pct(d.independent)+' · 模型全中率 '+pct(d.p)+'</span></div>';
+        continue;
+      }
       if(row.named) {
         const d=stats[line];
         body+='<div class="sg-detail '+line+'"><b>'+labels[line]+'</b>'+
@@ -173,18 +224,20 @@
       '<div class="sg-desc">'+esc(o.name_ch).replaceAll(' &amp; ',' <em>＋</em> ')+'</div></div>'+
       '<div class="sg-price"><span>馬會組合賠率</span><strong>'+o.price.toFixed(2)+'</strong><span>'+(row.named?'有效注打和 ':'打和 ')+pct(1/o.price)+'</span></div>'+
       '<div class="sg-prob">'+lines.map(t=>drawLine(row,t)).join('')+'</div>'+
-      '<div class="sg-outcome"><b class="'+(row.qualifies?'pass':'')+'">'+row.advice+'</b></div>'+
+      '<div class="sg-outcome"><b class="'+(row.qualifies?'pass':'')+'">'+(row.half?'F34 觀望':row.advice)+'</b></div>'+
       (note?'<p class="sg-note">'+note+'</p>':'')+
       jointPanel(row,jointId,displays[jointId]??expand)+
       '<details id="'+esc(id)+'"><summary>'+(body?'拆解聯合機率':'報價資料')+' · '+hk(m.same_game.captured_at).slice(-5)+' 擷取</summary>'+
-      body+'<p>香港時間 '+hk(m.same_game.captured_at)+' 擷取 · 最遲 '+hk(m.same_game.expires_at)+' 失效。每 $10 欄為模型平均淨盈虧。</p></details></article>';
+      body+'<p>香港時間 '+hk(m.same_game.captured_at)+' 擷取 · 最遲 '+hk(m.same_game.expires_at)+' 失效。'+
+      (row.half?'預計 ROI ＝ 全中率 × 馬會組合賠率 − 1。':'每 $10 欄為模型平均淨盈虧。')+'</p></details></article>';
   }
   function archive(rows,settings) {
     const pane=$('sg-archive'),version=$('sg-version'),cut=$('sg-window'),box=$('sg-results');
     if(!pane||!version||!cut||!box) return ()=>({});
     const titles={'SG1-F1':'主要聯賽 · F1','SG1-F7':'擴充聯賽 · F7',
       'SG1-F19':'其他賽事 · F19','F26-F1':'球員入球 · F26','F27-F1':'球員入球 · F27',
-      'F33-F1':'混合入球與角球 · F33-F1','F33-F7':'混合入球與角球 · F33-F7'};
+      'F33-F1':'混合入球與角球 · F33-F1','F33-F7':'混合入球與角球 · F33-F7',
+      'F34-F7':'擴充聯賽半場角球 · F34-F7'};
     const windows={first:'首次封存',t60:'賽前 60 分鐘',t15:'賽前 15 分鐘',t5:'賽前 5 分鐘'};
     const menu=(node,map,values,preferred)=>{
       node.innerHTML=Object.keys(map).filter(k=>values.has(k)).map(k=>opt(k,map[k])).join('');
@@ -197,12 +250,12 @@
     function render(){
       const r=rows.find(x=>x.model===version.value&&x.horizon===cut.value);
       if(!r) {box.innerHTML='<p>此範圍尚未有符合時點的賽前封存。</p>';return;}
-      const player=['F26-F1','F27-F1'].includes(r.model),joint=['F33-F1','F33-F7'].includes(r.model);
-      const observe=player||joint||r.model==='SG1-F19';
+      const player=['F26-F1','F27-F1'].includes(r.model),binary=['F33-F1','F33-F7','F34-F7'].includes(r.model);
+      const observe=player||binary||r.model==='SG1-F19';
       const metrics=['both','odds','sport'].map(k=>r.metrics.find(v=>v.rule===k)).filter(Boolean)
-        .filter(x=>!observe||x.rule==='sport'||((joint||player)&&x.rule==='odds'));
+        .filter(x=>!observe||x.rule==='sport'||((binary||player)&&x.rule==='odds'));
       const advice=player?'球員模型計算全中、落空及退款三種結果。以馬會逐項派彩為準，零分鐘無法確定沒有後備上陣。':
-        joint?'F33 只按全中及落空兩種結果評分。正式退款及尚未核實的組合均排除，沒有選注或投注回報。':
+        binary?(r.model==='F34-F7'?'F34 半場角球':'F33')+' 只按全中及落空兩種結果評分。正式退款及尚未核實的組合均排除，沒有選注或投注回報。':
         observe?'F19 只評估無賠率線的預測。':'候選門檻為該線預計 ROI 至少 +5%，雙線需同時達標。兩類統計有重疊，請分開比較。';
       box.innerHTML='<p><strong>'+r.matches+' 場 · '+r.targets+' 項有預測</strong>，其中 '+r.verified+
         ' 項已核實輸贏，'+r.refunds+' 項退款。'+(Number.isInteger(r.review)&&r.review>0?
@@ -212,11 +265,11 @@
           (observe?'':'<span>入選 '+x.selected+' · 已結 '+x.bets+' · 中 '+x.won+'</span>'+
           '<span>實際 ROI <strong>'+signed(x.roi)+'</strong> · 原預計 '+signed(x.avg_ev)+'</span>'+
           '<span>淨盈虧 '+(x.bets?money(x.profit*10):'—')+'（每項 $10）</span>')+
-          (joint&&x.n>r.verified?'<span>核實數目不一致，暫不列評分。</span>':
+          (binary&&x.n>r.verified?'<span>核實數目不一致，暫不列評分。</span>':
            x.n?'<span>全部 '+x.n+' 項 · 預測 '+pct(x.forecast)+' · 實中 '+pct(x.actual)+'</span>'+
           '<span>NLL '+fmt(x.nll)+' · Brier '+fmt(x.brier)+'</span>':
             x.rule==='both'?'':'<span>待核實賽果</span>')+'</div>').join('')+'</div>'+
-        '<p>'+advice+(joint?'':' 未核實或全退的項目不計入投注 ROI。')+'各個時點分開統計。</p>';
+        '<p>'+advice+(binary?'':' 未核實或全退的項目不計入投注 ROI。')+'各個時點分開統計。</p>';
     }
     function options(preferred) {
       menu(cut,windows,new Set(rows.filter(r=>r.model===version.value).map(r=>r.horizon)),preferred);render();
@@ -237,6 +290,7 @@
     const expanded=()=>Object.fromEntries([...list.querySelectorAll('.sg-joint')].map(el=>[el.id,el.open]));
     fixture.innerHTML=opt('','全部場次')+games.map(m=>opt(m.id,[m.front_id,hk(m.kickoff),label(m)].filter(Boolean).join(' · '))).join('');
     if (![...filter.options].some(o=>o.value==='joint')) filter.insertAdjacentHTML('beforeend',opt('joint','F33 同價對照'));
+    if (![...filter.options].some(o=>o.value==='half')) filter.insertAdjacentHTML('beforeend',opt('half','F34 半場角球'));
     filter.value='all';
     sort.value='date';
     model.value=games.some(m=>m.same_game.offers.some(o=>o.player_deep))?'F27':'F26';
@@ -264,29 +318,44 @@
         if (group.length) {events++;rows.push(...group);}
       }
       const shown=rows.filter(r=>({both:r.qualifies,sport:r.pass.includes('sport'),odds:r.pass.includes('odds'),
-        priced:r.complete,missing:!r.complete,joint:!!r.joint,
+        priced:r.complete,missing:!r.complete,joint:!!r.joint,half:!!r.half,
         player:r.named,two:(r.o.legs?.length||r.o.name_ch?.split(' & ').length)===2,
         three:(r.o.legs?.length||r.o.name_ch?.split(' & ').length)===3,all:true})[filter.value]);
       if (sort.value!=='date') {
         const key=sort.value;
-        const val=r=>(key==='both'||key==='chance'?r[key]:r.stats[key]?.ev)??-Infinity;
+        const val=r=>{
+          if (filter.value!=='half') return (key==='both'||key==='chance'?r[key]:r.stats[key]?.ev)??-Infinity;
+          // Never rank an F34 research pair using an SG1 value from the missing line.
+          const {odds,sport}=r.half;
+          if (key==='both'||key==='chance') {
+            const k=key==='both'?'ev':'p';
+            return odds&&sport?Math.min(odds[k],sport[k]):-Infinity;
+          }
+          return r.half[key]?.ev??-Infinity;
+        };
         shown.sort((a,b)=>val(b)-val(a));
       }
       const pages=Math.ceil(shown.length/size);
       page=Math.max(0,Math.min(page,pages-1));
       const complete=rows.filter(t=>t.complete).length,good=rows.filter(t=>t.qualifies).length;
-      const jointCount=rows.filter(t=>t.joint).length;
+      const jointCount=rows.filter(t=>t.joint).length,halfCount=rows.filter(t=>t.half).length;
       $('sg-model-choice').hidden=!rows.some(t=>t.named&&(t.o.player||t.o.player_deep))||
-        ['sport','odds','both','joint'].includes(filter.value);
+        ['sport','odds','both','joint','half'].includes(filter.value);
+      filter.querySelector('[value="missing"]').textContent=halfCount?'缺少預測（不計 F34）':'缺少預測';
+      filter.querySelector('[value="priced"]').textContent=halfCount?'有完整雙線（不計 F34）':'有完整雙線';
       $('sg-overview').innerHTML='<div><strong>'+events+'</strong> 場 · <strong>'+rows.length+'</strong> 組在售 · '+complete+
-        ' 組有雙線<br>雙線同選 <strong>'+good+'</strong> · 僅有賠率線達標 '+rows.filter(t=>t.pass.length===1&&t.pass[0]==='odds').length+
+        ' 組有雙線'+(halfCount?'（不計 F34）':'')+'<br>雙線同選 <strong>'+good+'</strong> · 僅有賠率線達標 '+rows.filter(t=>t.pass.length===1&&t.pass[0]==='odds').length+
         ' · 僅無賠率線達標 '+rows.filter(t=>t.pass.length===1&&t.pass[0]==='sport').length+
         (stale?' · 已隱藏 '+stale+' 場過期報價':'')+
         (jointCount?'<br><button type="button" class="text" id="sg-joint-filter">'+
-          (filter.value==='joint'?'顯示所有組合':'查看 '+jointCount+' 組 F33 同價對照')+'</button>':'')+'</div>'+
-        '<p>按同一條半場至全場比賽路徑估計各關。預計 ROI 達 +5% 為單線達標，兩線均達標才列雙線候選。球員入球、跨入球與角球及 F19 只供參考。尚未驗證可獲利。</p>';
-      const shortcut=$('sg-joint-filter');
-      if (shortcut) shortcut.onclick=()=>{filter.value=filter.value==='joint'?'all':'joint';filter.onchange();};
+          (filter.value==='joint'?'顯示所有組合':'查看 '+jointCount+' 組 F33 同價對照')+'</button>':'')+
+        (halfCount?'<br><button type="button" class="text" id="sg-half-filter">'+
+          (filter.value==='half'?'顯示所有組合':'查看 '+halfCount+' 組 F34 半場角球')+'</button>':'')+'</div>'+
+        '<p>按同一條半場至全場比賽路徑估計各關。預計 ROI 達 +5% 為單線達標，兩線均達標才列雙線候選。球員入球、跨入球與角球、F19 及 F34 只供參考。尚未驗證可獲利。</p>';
+      for (const k of ['joint','half']) {
+        const shortcut=$('sg-'+k+'-filter');
+        if (shortcut) shortcut.onclick=()=>{filter.value=filter.value===k?'all':k;filter.onchange();};
+      }
       list.innerHTML=shown.slice(page*size,(page+1)*size).map(r=>detail(r,displays,filter.value==='joint')).join('')||
         '<p class="blank">'+(rows.length?'沒有符合篩選的組合，請更改篩選條件。':'這個範圍暫無有效同場過關報價。可切換至全部賽事或稍後更新。')+'</p>';
       $('sg-pages').hidden=pages<=1;

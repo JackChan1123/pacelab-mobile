@@ -749,7 +749,7 @@ footer a{color:var(--blue-deep)}
 #sg-overview>div{flex-shrink:0}
 #sg-overview p{font-size:12px;color:var(--muted);max-width:660px}
 #sg-overview strong{color:var(--ink);font-size:15px}
-#sg-overview #sg-joint-filter{padding:3px 0;min-height:32px;font-size:13px;color:var(--blue-deep);white-space:normal;text-align:left}
+#sg-overview :is(#sg-joint-filter,#sg-half-filter){padding:3px 0;min-height:32px;font-size:13px;color:var(--blue-deep);white-space:normal;text-align:left}
 #sg-model-choice{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px var(--pad);font-size:13px;border-bottom:1px solid var(--line)}
 #sg-model-choice[hidden]{display:none}
 #sg-model-choice span{font-size:12px;color:var(--muted)}
@@ -771,6 +771,8 @@ footer a{color:var(--blue-deep)}
 .sg-metric span:only-of-type{grid-column:2/-1;align-items:center}
 .sg-metric strong{font-size:14px;font-weight:600}
 .sg-metric strong:not(.pos,.neg){color:var(--ink)}
+.sg-half-line b small{display:block;font-size:11px;font-weight:600;letter-spacing:.04em}
+.sg-half-line span{white-space:normal;text-align:right;overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}
 .sg-metric+.sg-metric{padding-top:7px;border-top:1px dashed var(--line)}
 #same-game .sport b{color:var(--sport)}
 #same-game .odds b{color:var(--odds)}
@@ -1064,6 +1066,18 @@ footer a{color:var(--blue-deep)}
 .football-studies.fs32 summary {padding:15px var(--pad);color:var(--ink);font-size:15px}
 .football-studies.fs32 summary .count {margin-left:5px;display:inline-block}
 .football-studies.fs32 .fs-note:first-of-type {margin-top:0}
+.football-studies #fs34-review {border-bottom:1px solid var(--line)}
+.football-studies #fs34-review summary {background:var(--hover);padding-block:12px;font-size:14px}
+.football-studies #fs34-review summary .count {display:inline-block;margin-inline-start:6px;font-weight:500}
+.football-studies #fs34-review[open] {padding-bottom:15px}
+.football-studies #fs34-review select {max-width:100%}
+@media (max-width:520px) {
+  .football-studies #fs34-review summary .count {display:block;margin:4px 0 0 16px}
+  .football-studies #fs34-review .fs-controls label:has([data-fs=halfMarket]) {grid-column:1/-1;order:3}
+  .football-studies #fs34-review .fs-controls label:has([data-fs=halfPeriod]) {grid-column:auto}
+  .football-studies #fs34-review .fs-controls label:has([data-fs=halfLine]):nth-last-child(2) {grid-column:1/-1}
+  .football-studies #fs34-review .fs-table[aria-label="F34 同線配對評分"] td:last-child {grid-column:1/-1}
+}
 .football-studies .fs-controls label:has([data-fs=mixTemplate]) {max-width:min(535px,100%)}
 .football-studies .fs-controls select[data-fs=mixTemplate] {max-width:100%}
 @media (max-width:1170px) {

@@ -582,7 +582,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (coverage) {
       return table('F30 角球資料覆蓋',['樣本','賽程','有雙方角球結果','原模型','F30','聯賽平均'],rows.map(x=>[
         year30(x.season)+' · '+(x.scope==='full'?'全場':'半場'),count(x.scheduled),count(x.labelled),...names.map(k=>count(x[k]))]))+
-        note('按比賽及時段分別列出已核實兩隊角球數及各模型預測場次。個別主隊或客隊盤可有不同已知場數。F7 未有足夠半場證據。');
+        note('按比賽及時段分別列出已核實兩隊角球數及各模型預測場次。個別主隊或客隊盤可有不同已知場數。本次 F30 研究未涵蓋 F7 半場角球。');
     }
     const ratio = x => finite(x)?fmt(x,3):'—';
     const data = rows.map(v=>[year30(v.season),count(v.n),fmt(v.observed_mean,2),...names.map(k=>ratio(v[k]?.error_ratio))]);
@@ -938,7 +938,65 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     }
     const foot=finite(r.dashboard_rows)?'逐場評分共 '+count(r.dashboard_rows)+' 行，包含重複賽事。':'';
     return f.render()+prefix+body+note('差值為'+(method==='conditional'?'條件模型':'共用關聯模型')+'減原始 SG1，負數較好。95% 區間按英國比賽日分組，少於 30 個有效日或沒有可估變異時留空。')+
-      note('F7 缺少半場角球資料，涉及半場角球的組合不作預測。'+foot);
+      note('F33 沿用原版 F7，缺少半場角球資料，涉及半場角球的組合不作預測。'+foot);
+  }
+
+  function caption34(r,k) {
+    if (k===r.primary) return '主比較 · 兩隊半場角球數';
+    if (r.templates?.[k]) return option33(r.templates[k]);
+    const [family,level]=k.split(':');
+    return family==='FHC'?'半場角球讓球 · 主隊 '+(Number(level)>0?'+':'')+level:option33([[k,'O']]);
+  }
+  function half34(r,s) {
+    if (!r?.primary || !Array.isArray(r.markets)) return '';
+    const years=[r.test,r.extension].filter(finite);
+    const lines=Object.entries(lineNames).filter(([k])=>Array.isArray(r.lines?.[k]?.eligible) &&
+      Array.isArray(r.results?.[k]?.coverage) && years.some(y=>r.results[k].seasons?.[y]?.metrics?.[r.primary]?.n>0));
+    if (!lines.length) return '';
+    const f=filters();
+    const line=f.add(s,'halfLine','預測線',lines);
+    const d=r.results[line], info=r.lines[line];
+    const data=years.map(y=>({title:year30(y)+(y===r.test?' 主測':' 外推'),metrics:d.seasons?.[y]?.metrics,
+      coverage:d.coverage.filter(v=>v.season===y)}));
+    const options=r.markets.filter(k=>data.some(t=>t.metrics?.[k]?.n>0)).map(k=>[k,caption34(r,k)]);
+    options.splice(1,0,['coverage','按聯賽查看覆蓋']);
+    const market=f.add(s,'halfMarket','角球研究',options);
+    const trained=Object.values(info.train||{}), validated=Object.values(info.calibration||{});
+    const sum=a=>a.length && a.every(finite)?count(a.reduce((n,x)=>n+x,0)):'—';
+    const intro=note(lineNames[line]+'線沿用同線 F7 全場角球分布。2024 年用 '+sum(trained)+' 場訓練，2025 年上半年用 '+sum(validated)+' 場校準。'+
+      '條件模型權重 '+pct(info.weight)+(info.weight===0?'，因此採用歷史平均份額 '+pct(info.global_ratio)+' 分配上半場角球。':'，歷史平均份額為 '+pct(info.global_ratio)+'。'));
+    let body;
+    if (market==='coverage') {
+      const period=f.add(s,'halfPeriod','球季',data.map((t,i)=>[String(i),t.title]));
+      const coverage=data[Number(period)].coverage;
+      const rows=coverage.map(c=>[leagues[c.league]||c.league,!c.mapped?'未配對':c.eligible?'符合':'樣本不足',
+        count(info.train?.[c.league]),count(info.calibration?.[c.league]),count(c.scheduled),count(c.predicted),count(c.labelled),count(c.matched)]);
+      body=note('聯賽需最少 25 場訓練及 10 場校準。可核場次須同時具備該線預測及馬會確認的全場和半場分隊角球數。')+
+        table('F34 聯賽及標籤覆蓋',['聯賽','資格','訓練','校準','賽程','有預測','有賽果','可核'],rows);
+    } else {
+      const primary=market===r.primary;
+      const samples=data.filter(t=>t.metrics?.[market]?.n>0).map(t=>({...t,x:t.metrics[market]}));
+      const rows=samples.map(({title,coverage,x})=>[title,count(x.n)+' / '+count(totals30(coverage,'predicted'))+' / '+count(totals30(coverage,'scheduled')),
+        count(x.days),precision(x.fixed45?.nll),precision(x.conditional?.nll),precision(x.paired?.fixed45?.delta,true),interval(x.paired?.fixed45?.interval,precision)]);
+      const uncertain=samples.length===2 && samples.every(({x})=>{
+        const ci=x.paired?.fixed45?.interval;
+        return finite(ci?.[0]) && finite(ci?.[1]) && ci[0]<=0 && ci[1]>=0;
+      });
+      body=note(primary?'主比較按兩隊各 0 至 7 角、8 角或以上，共 81 個組合評分。'+(uncertain?'兩期差值區間都跨過零，未能證明優於固定 45%。':''):
+        caption34(r,market)+' · 探索項目。'+(r.templates?.[market]?'同一角球過程下計算兩項全中機率。':''))+
+        table('F34 同線配對評分',['球季','可核 / 預測 / 賽程','比賽日','固定 45% NLL','F34 NLL','NLL 差','差值 95% 區間'],rows)+
+        note('差值為 F34 減固定 45%，負數較好。按香港比賽日分組，至少 30 日才估算區間。');
+      if (!primary) {
+        const graded=samples.some(t=>t.x.observed_grades);
+        const extra=samples.map(({title,x})=>[title,pct(x.conditional?.top1),fmt(x.conditional?.brier),...(graded?
+          [pct(x.conditional?.forecast_grades?.push),pct(finite(x.observed_grades?.push)?x.observed_grades.push/x.n:null),gap(x.conditional?.push_gap)]:
+          [pct(x.conditional?.forecast),pct(x.observed),gap(x.conditional?.gap)])]);
+        body+=table('F34 盤口表現及預測減實際偏差',['球季','首選命中','Brier',graded?'預期走盤':'預期命中',graded?'實際走盤':'實際命中','預測減實際'],extra);
+      }
+    }
+    const scope=info.eligible.map(k=>leagues[k]||k).join('、');
+    return '<details id="fs34-review"><summary>F34 · 擴充聯賽半場角球 <span class="count">'+esc(scope)+'</span></summary>'+
+      f.render()+intro+body+note('沒有馬會歷史可售及報價證據，不計 ROI。'+(finite(r.dashboard_rows)?'逐場評分 '+count(r.dashboard_rows)+' 行，含重複賽事。':''))+'</details>';
   }
 
   function render(el,state) {
@@ -966,7 +1024,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     const html = (component?'<div class="football-studies card"><div class="panel-head"><h2>延伸研究</h2>'+
       '<div class="seg" role="group" aria-label="研究項目">'+tabs+'</div></div>'+
       '<div class="fs-alert">解封後探索 · 歷史重建，尚未經獨立賽前驗證</div>'+
-      component(r[key],state[key])+'</div>':'')+extra;
+      (key==='f30'?half34(r.f34,state.f30):'')+component(r[key],state[key])+'</div>':'')+extra;
     if (state.html===html && el.firstElementChild) return;
     const active = el.contains(document.activeElement) ? document.activeElement.dataset : null;
     const opened = new Set([...el.querySelectorAll('details[open]')].map(d=>d.id));
