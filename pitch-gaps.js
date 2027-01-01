@@ -1053,7 +1053,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     const sample=track[phase], x=sample.common, baseline=sample.all;
     const early=phase==='early';
     const intro='<div class="football-studies card fs35"><details id="fs35-review"><summary>F35 · 任何時間入球球員 <span class="count">英超 · 單人研究</span></summary>'+
-      note('解封後探索 · 2024/25 及 2025/26。只評估一名球員法定時間內至少入一球的機率，同場過關另見 F26、F27。無同期馬會 AGS 售價及退款紀錄，不計 ROI。');
+      note('解封後探索 · 2024/25 及 2025/26。只評估一名球員法定時間內至少入一球的機率，同場過關另見 F26、F27、F36。無同期馬會 AGS 售價及退款紀錄，不計 ROI。');
     let body;
     if (view==='main') {
       const top=x.groups?.rank1_2?.paired?.deep?.active_nll;
@@ -1089,6 +1089,98 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
         '負數較好。每場等權，按比賽日重抽 1,000 次估算探索性 95% 區間，少於 30 日留空。'))+'</details></div>';
   }
 
+  const joint36Templates={
+    same_team:'同隊首兩名都入球',both_teams:'兩隊首名都入球',
+    winner:'首名入球及該隊勝',over:'首名入球及全場入球大 2.5',margin:'首名入球及該隊淨勝兩球或以上',
+    stage_corner:'首名入球、半場入球大 1.5 及全場角球大 10.5',early_corner:'首名入球及半場角球大 4.5'
+  };
+  const tasks36={nll:'三態結果',active_nll:'全員上陣後全中',appearance_nll:'全員錄得正分鐘'};
+  function comparison36(title,entries,metric) {
+    const rows=entries.filter(([,c])=>c?.fixtures).map(([label,c])=>{
+      const p=c.paired?.deep?.[metric],active=metric==='active_nll';
+      return [label,count(active?c.supported_active:c.attempts),count(active?p?.fixtures:c.fixtures),
+        precision(c.deep?.[metric]),precision(c.f36?.[metric]),precision(p?.delta,true),interval(p?.ci,precision)];
+    });
+    return table(title,['比較組別','評分項目','場次','F27 NLL','F36 NLL','NLL 差','差值 95% 區間'],rows);
+  }
+  function calibration36(x) {
+    const rows=[['全中','win','hit','win'],['全員上陣後全中','active_estimate','active_hit','active'],
+      ['退款代理','no_positive_minutes','unseen','absence_proxy']].map(([event,forecast,observed,k])=>
+        [event,pct(x.deep[forecast]),pct(x.f36[forecast]),pct(x.f36[observed]),
+          pct(x.deep.calibration?.[k]?.ece),pct(x.f36.calibration?.[k]?.ece)]);
+    return note('同場先平均，再按場次等權。全員上陣後全中只計所有指定球員均錄得正分鐘，且五種方法都有條件機率的組合。')+
+      table('F36 校準與退款代理',['結果','F27 預測','F36 預測','觀察比例','F27 ECE','F36 ECE'],rows)+
+      note('ECE 以 10 個等寬機率區間，按各區權重平均預測與觀察比例的絕對差。越低表示校準越接近觀察結果。')+
+      table('F36 同場評分',['模型','三態 Brier','三態首選命中','條件 Brier','出勤 NLL'],
+        [['F27 完整',x.deep],['F36',x.f36]].map(([name,m])=>[name,precision(m.brier),pct(m.top1),
+          precision(m.active_brier),precision(m.appearance_nll)]))+
+      note('兩版沿用相同出勤機率。只要有一人未錄正分鐘，優先記作退款代理。補時上陣也可能沒有正分鐘，無法推斷官方退款。');
+  }
+  function joint36(r,s) {
+    if (r?.version!=='ags-joint-1'||r.status!=='exploration_after_f27_f35') return '';
+    const available=c=>c?.fixtures>0 && finite(c.deep?.nll) && finite(c.f36?.nll) && finite(c.paired?.deep?.nll?.delta);
+    const lines=Object.entries(lineNames).filter(([k])=>available(r.summary?.[k]?.early?.common));
+    if (!lines.length) return '';
+    const f=filters();
+    const line=f.add(s,'joint36Line','預測線',lines);
+    const track=r.summary[line];
+    const views=[['main','早段主比較'],['calibration','校準及退款'],['groups','球季、組合及順位']];
+    const phases=[['early','早段 · 未知正選']];
+    if (available(track.xi_retrospective?.common) && track.xi_minus_early?.f36?.nll) {
+      views.push(['xi','已知正選的影響']);
+      phases.push(['xi_retrospective','回顧 · 已知正選']);
+    }
+    const view=f.add(s,'joint36View','分析',views);
+    const phase=['groups','calibration'].includes(view)?f.add(s,'joint36Time','情境',phases):'early';
+    const {common:x,all}=track[phase];
+    const intro='<div class="football-studies card fs36"><details id="fs36-review"><summary>F36 · 指定入球者同場過關 <span class="count">英超 · 2024/25 至 2025/26</span></summary>'+
+      note('解封後探索 · F36 固定 F27 的出勤、人選和同線比分及角球分布，只調整每個入球歸屬哪位球員的機率。沒有同期馬會可售名單、報價及退款紀錄，不計 ROI。');
+    const warning=view==='xi'||phase!=='early'?
+      note('以兩隊各 11 名實際正選重建，沿用早段候選與比賽預測。無法核實名單公布時間，僅供賽後回顧，不能當作賽前封存。'):'';
+    let body;
+    if (view==='main') {
+      const ci=x.paired.deep.nll.ci;
+      const finding=!Array.isArray(ci)||ci.length!==2||!ci.every(finite)?'可用比賽日不足，未列區間。':
+        ci[0]<=0&&ci[1]>=0?'三態差值區間包含零，未能分辨哪個模型較好。':
+          '三態差值區間全在零'+(ci[1]<0?'以下，F36 的損失較低。':'以上，F27 的損失較低。');
+      body=note('主比較用未知正選時的三態結果，分為全中、全員有正分鐘但未全中、至少一人未錄正分鐘。最後一類只作退款代理。')+
+        comparison36('F36 早段三態主比較',lines.map(([k,label])=>[label+'線',r.summary[k].early.common]),'nll')+
+        '<h3>'+esc(lineNames[line])+'線 · 共同樣本</h3>'+note(finding)+
+        note('每場等權的全中比例為 '+pct(x.f36.hit)+'。F27 預測 '+pct(x.deep.win)+'，F36 預測 '+pct(x.f36.win)+
+          '，F36 預測減實際為 '+bias(x.f36.win,x.f36.hit)+'。')+
+        cards([['原有可評組合',count(all?.attempts)],['五種方法共同組合',count(x.attempts)],
+          ['其中退款代理',count(difference(x.attempts,x.active))],['可評條件全中',count(x.supported_active)]])+
+        note('兩個版本只比較同場、同人、同條件的共同組合。若所有指定人均錄得正分鐘，再評估全中機率。')+
+        comparison36('F36 早段條件全中',[[tasks36.active_nll,x]],'active_nll')+
+        note('條件機率以整組全中率除以全員出勤率。同隊兩人不能共用一個入球，兩隊球員也須沿用同一條比分路徑。');
+    } else if (view==='calibration') {
+      body=calibration36(x);
+    } else if (view==='groups') {
+      const metric=f.add(s,'joint36Task','預測任務',[['nll','三態結果'],['active_nll','全員上陣後全中']]);
+      const entries=Object.entries(joint36Templates).map(([name,label])=>[label,x.templates?.[name]]);
+      body=note('每隊按早段預計分鐘乘收縮入球率，固定排名首兩人。每場最多 13 組，欠缺標籤或預測的項目逐線留空。')+
+        comparison36('F36 按球季比較',['2024','2025'].map(y=>[season(y),x.seasons?.[y]]),metric)+
+        '<h3>同場組合</h3>'+comparison36('F36 同場過關模板',entries,metric)+
+        '<h3>單人核對 · 不計入主比較</h3>'+
+        comparison36('F36 高順位單人核對',[['隊內首名',x.templates?.single_1],['隊內第二名',x.templates?.single_2]],metric)+
+        note('同一場可有多個組合，不能將分組場次相加。獨立重算核對了 F27 早段 '+count(r.audit?.f27_rows)+
+          ' 行及 F35 高順位單人 '+count(r.audit?.f35_rows)+' 行，逐場評分共 '+count(r.dashboard_rows)+' 行，含不同模型及情境。');
+    } else {
+      const xi=track.xi_retrospective.common;
+      const rows=Object.entries(tasks36).map(([k,label])=>{
+        const p=track.xi_minus_early.f36[k];
+        return [label,count(p?.fixtures),count(p?.days),precision(p?.delta,true),interval(p?.ci,precision)];
+      });
+      body=note('先在各情境比較 F36 與 F27 的三態結果。兩種情境可用的場次和組合可能不同。')+
+        comparison36('F36 兩個情境的三態比較',[['早段',track.early.common],['已知正選',xi]],'nll')+
+        '<h3>只比較 F36 · 已知正選減早段</h3>'+
+        note('下表只取兩個情境共同可評的同場、同人、同一組合。差值為負，代表知道正選時的損失較低。')+
+        table('F36 正選情境配對',['預測任務','共同場次','比賽日','NLL 差','差值 95% 區間'],rows);
+    }
+    const foot=view==='calibration'?'':note('模型間 NLL 差為 F36 減同線 F27 完整版，負數較好。每場等權，按英國比賽日重抽 1,000 次估算探索性 95% 區間，少於 30 日留空。');
+    return intro+f.render()+warning+body+foot+'</details></div>';
+  }
+
   function render(el,state) {
     const r = state.data || {};
     const pages = [];
@@ -1100,7 +1192,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (ready30(r.f30)) pages.push(['f30',corners30]);
     if (lines31(r.f31).length) pages.push(['f31',had31]);
     if (groups33(r.f33).length) pages.push(['f33',combinations33]);
-    const extra = individual35(r.f35,state.f35)+cross32(r.f32,state.f32);
+    const extra = individual35(r.f35,state.f35)+joint36(r.f36,state.f36)+cross32(r.f32,state.f32);
     if (!pages.length && !extra) {
       if (el.firstChild) el.replaceChildren();
       state.html = '';
@@ -1134,11 +1226,11 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (!el) return;
     let state = views.get(el);
     if (!state) {
-      state = {f23:{},f24:{},f25:{},f26:{},f27:{},f30:{},f31:{},f32:{},f33:{},f35:{}};
+      state = {f23:{},f24:{},f25:{},f26:{},f27:{},f30:{},f31:{},f32:{},f33:{},f35:{},f36:{}};
       views.set(el,state);
       el.addEventListener('change',e=>{
         if (!e.target.matches('select[data-fs]')) return;
-        const scope=e.target.closest('#fs32-review')?'f32':e.target.closest('#fs35-review')?'f35':state.current;
+        const scope=['f32','f35','f36'].find(k=>e.target.closest('#fs'+k.slice(1)+'-review'))||state.current;
         state[scope][e.target.dataset.fs] = e.target.value;
         render(el,state);
       });
