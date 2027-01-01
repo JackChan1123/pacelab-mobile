@@ -186,7 +186,7 @@
       cells('差異',delta(b?.deltaP*100),delta(b?.deltaFair),delta(b?.deltaEV*100))+
       '</tbody></table><p>'+status+'</p></div>';
   }
-  function jointPanel(row,id,open) {
+  function jointPanel(row,id,open,paper) {
     if (!row.joint) return '';
     const changes=lines.filter(k=>row.joint[k]).map(k=>'<i>'+labels[k]+' '+delta(row.joint[k].deltaP*100)+'</i>').join('　');
     return '<details class="sg-joint" id="'+esc(id)+'"'+(open?' open':'')+'>'+
@@ -194,6 +194,7 @@
       '<div class="sg-joint-head"><strong>馬會原價 '+fixed(row.o.price)+'</strong>'+
       '<span>入球與角球 · 只供觀察，不列建議</span></div>'+
       '<div class="sg-joint-grid">'+lines.map(k=>jointLine(row,k)).join('')+'</div>'+
+      (paper?.button(row,'joint')||'')+
       '<p>差異為 F33 減 SG1，全中率和預計 ROI 以百分點計。公平賠率為全中率的倒數，機率為零時留空。兩版均按同一組合原價試算。</p></details>';
   }
   function playerTable(row) {
@@ -217,7 +218,7 @@
     return '<div class="sg-compare"><strong>同價比較 · 馬會組合原價 '+fixed(o.price)+'</strong>'+
       '<div class="sg-scorer-grid">'+tables+'</div></div>';
   }
-  function detail(row,displays,expand) {
+  function detail(row,displays,expand,paper) {
     const {m,o,stats,picked,compare,version,players}=row;
     const hasPlayer=row.named&&(stats.sport||stats.odds);
     const note=hasPlayer?playerNames[version]+' · '+(picked.news?'已納入傷停消息':'暫無有效傷停消息')+' · '+
@@ -276,7 +277,8 @@
       '<div class="sg-prob">'+lines.map(t=>drawLine(row,t)).join('')+'</div>'+
       '<div class="sg-outcome"><b class="'+(row.qualifies?'pass':'')+'">'+(row.half?'F34 觀望':row.advice)+'</b></div>'+
       (note?'<p class="sg-note">'+note+'</p>':'')+
-      jointPanel(row,jointId,displays[jointId]??expand)+
+      (paper?.button(row)||'')+(row.half&&paper?paper.button(row,'half'):'')+
+      jointPanel(row,jointId,displays[jointId]??expand,paper)+
       '<details id="'+esc(id)+'"'+(row.named?' class="sg-player-detail"'+(displays[id]?' open':''):'')+'><summary>'+
       (compare?'同價比較與聯合機率':body?'拆解聯合機率':'報價資料')+' · '+hk(m.same_game.captured_at).slice(-5)+' 擷取</summary>'+
       body+'<p>香港時間 '+hk(m.same_game.captured_at)+' 擷取 · 最遲 '+hk(m.same_game.expires_at)+' 失效。'+
@@ -339,7 +341,8 @@
     options(settings.cut||preferred?.horizon);
     return ()=>({version:version.value,cut:cut.value,expanded:pane.open,history:detail?.save()});
   }
-  function create(matches,open,settings={},history=[],events) {
+  function create(matches,open,settings={},history=[],events,controls) {
+    const paper=root.PitchPaperSGA?.selector(controls);
     const fixture=$('sg-fixture'),filter=$('sg-filter'),sort=$('sg-order'),model=$('sg-model');
     const review=archive(history,settings,events);
     const list=$('sg-rows'), today=()=>Date.now();
@@ -417,14 +420,19 @@
         const shortcut=$('sg-'+k+'-filter');
         if (shortcut) shortcut.onclick=()=>{filter.value=filter.value===k?'all':k;filter.onchange();};
       }
-      list.innerHTML=shown.slice(page*size,(page+1)*size).map(r=>detail(r,displays,filter.value==='joint')).join('')||
+      paper?.clear();
+      list.innerHTML=shown.slice(page*size,(page+1)*size).map(r=>detail(r,displays,filter.value==='joint',paper)).join('')||
         '<p class="blank">'+(rows.length?'沒有符合篩選的組合，請更改篩選條件。':'這個範圍暫無有效同場過關報價。可切換至全部賽事或稍後更新。')+'</p>';
       $('sg-pages').hidden=pages<=1;
       $('sg-page').textContent=(page+1)+' / '+pages+'　共 '+shown.length+' 組';
       $('sg-prev').disabled=page<=0;
       $('sg-next').disabled=page+1>=pages;
     }
-    list.onclick=e=>{const b=e.target.closest('[data-sg-match]');if (b) open(b.dataset.sgMatch);};
+    list.onclick=e=>{
+      const button=e.target.closest('[data-psg]');
+      if(button){void paper?.click(button);return;}
+      const b=e.target.closest('[data-sg-match]');if (b) open(b.dataset.sgMatch);
+    };
     for(const [id,n] of [['sg-prev',-1],['sg-next',1]]) $(id).onclick=()=>{
       page+=n;draw();$('offers').scrollIntoView({block:'start'});
     };

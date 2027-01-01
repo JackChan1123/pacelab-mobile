@@ -20,9 +20,11 @@
   const copy=x=>JSON.parse(JSON.stringify(x));
   const demand=(ok,reason='invalid')=>{if(!ok)throw Error(reason);};
   const expiry=slip=>Math.min(...slip.legs.map(l=>date(l.kickoff)))+RETAIN;
-  const fingerprint=s=>JSON.stringify([s.formula,s.stake,s.legs.map(l=>JSON.stringify(
+  const sga=root.PitchPaperSGA;
+  const fingerprint=s=>sga?.preset(s)?sga.fingerprint(s):JSON.stringify([s.formula,s.stake,s.legs.map(l=>JSON.stringify(
     [l.event,l.market,l.player,l.side,l.price,l.version])).sort()]);
   function validate(s,now) {
+    if(sga?.preset(s))return sga.validate(s,now);
     demand(s?.version===version&&Number.isSafeInteger(s.now)&&s.now<=now&&Array.isArray(s.legs)&&
       typeof s.formula==='string'&&Number.isSafeInteger(s.stake)&&s.legs.length>=2&&s.legs.length<=8);
     const keys=new Set();
@@ -86,6 +88,7 @@
   // Recheck against each new feed, including withdrawals and corrections.
   // Original time and original prices, never the latest quote or the current clock.
   function grade(s,raw,now=Date.now()){
+    if(sga?.preset(s))return sga.grade(s,raw,now);
     const view=validate(s,now), statuses=s.legs.map(l=>outcome(l,raw,now));
     const pay=engine.settle(s.legs,statuses,s);
     const result={view,statuses,status:'review',payout:null,profit:null,roi:null};
@@ -95,6 +98,7 @@
   function totals(grades){
     const t={settled:0,pending:0,review:0,void:0,stake:0,payout:0,profit:0,roi:null};
     for(const g of grades){
+      if(g.view?.sga)continue;
       t[g.status]++;
       if(g.status==='settled'){t.stake+=g.view.stake;t.payout+=g.payout;}
     }
@@ -183,6 +187,7 @@
     }).join('　');
   }
   function renderOne(s,g,index,opened,removing){
+    if(sga?.preset(s))return sga.render(s,g,index,opened,removing);
     const label=s.formula.replace('x',' 串 '),v=g.view;
     const perLine=lines.map(k=>stat(lineName[k]+'預計 ROI',pct(v[k]?.roi,true))).join('');
     const rows=s.legs.map((l,i)=>{
@@ -205,6 +210,8 @@
       '</div></div></details>';
   }
   const messages={
+    staleSG:'賽前組合、原價或模型資料已變更，請重新核對。',
+    dupSG:'這個原價組合已有一張模擬票。切換模型不會另計本金或更改當時的預測。',
     short:'請設定 8 至 256 個字元的獨立密碼。',repeat:'兩次輸入的密碼不同。',
     conflict:'這部裝置的記錄已在另一頁更改。為免覆蓋，請先鎖定，再重新解鎖。',
     stale:'請先選好至少兩場、確認最新盤口及每注金額，再記錄模擬票。',
@@ -221,10 +228,11 @@
     try{if(root.crypto?.subtle){storage=root.localStorage;existing=storage.getItem(KEY);}}catch{storage=null;}
     target.classList.add('pitch-paper');
     target.innerHTML='<div class="pp-head"><div><h3>我的模擬票</h3><small>只在這部裝置核算 · 香港時間</small></div>'+
-      button('save','記錄這張模擬票','pp-primary')+'</div><p class="pp-note"></p>'+
+      button('save','記錄多場模擬票','pp-primary')+'</div><p class="pp-note"></p>'+
       '<div class="pp-lock"></div><p class="pp-msg" role="status" aria-live="polite"></p>'+
       '<div class="pp-tickets"></div><details class="pp-guide"><summary>賽後怎樣核算</summary>'+
       '<p>每張票保留選定時的盤線、賠率、模型及金額。更新快照後，逐關核對馬會已確認派彩的結果。改期、缺失或未派彩時不作推算。所有關均核實後，才按原公式逐注計入模擬派彩。</p>'+
+      '<p>同場過關按馬會預設組合原價試算，每張 HK$10，和多場過關分開核算。同一原價組合切換模型仍只記一張，保留首次記錄的預測。</p>'+
       '<p>個別球員退款或無效關按一倍計。整張退款、待核及待覆核的金額不計入已核算本金。每張模擬票分別計算，重疊場次會重複承受風險。這些記錄不代表已成交，亦不寫入模型成績。</p>'+
       '<p>每張票由最早開賽起保留 14 日，已鎖定的到期記錄於下次解鎖時清理。上限 40 張，沒有跨裝置同步。</p></details>';
     const msg=t=>{q('.pp-msg').textContent=t;};
@@ -247,10 +255,12 @@
       const now=Date.now();
       records=records.filter(s=>expiry(s)>now);
       const list=records.map(s=>grade(s,latest,now));
+      const presets=list.filter(g=>g.view.sga);
       const t=totals(list);
-      pane.innerHTML=list.length?'<div class="pp-metrics">'+stat('已核算 '+t.settled+' 張',money(t.stake))+
+      pane.innerHTML=list.length?(presets.length?sga.summary(presets):'')+
+        (presets.length<list.length?'<div class="pp-metrics">'+stat((presets.length?'多場 · ':'')+'已核算 '+t.settled+' 張',money(t.stake))+
         stat('已核算淨損益',t.stake?money(t.profit):'—')+stat('已核算 ROI',pct(t.roi,true))+
-        stat('待核及覆核',String(t.pending+t.review)+' 張')+'</div>'+
+        stat('待核及覆核',String(t.pending+t.review)+' 張')+'</div>':'')+
         list.map((g,i)=>renderOne(records[i],g,i,openFirst?i===0:prior.has(i),remove===i)).join(''):'';
     }
     async function write(next){
@@ -263,22 +273,25 @@
     }
     function lock(){
       epoch++;
+      root.document?.querySelectorAll('.psg-reply').forEach(el=>el.remove());
       if(vault){records=[];vault=null;}
       try{existing=storage?.getItem(KEY)??null;}catch{storage=null;}
       remove=null;controls();draw();msg('模擬票已鎖定。');
     }
-    async function act(cmd){
+    async function act(cmd,selection){
       if(dead||busy)return;
       busy=true;
       let opening=false;
       try{
         msg('');
-        if(cmd==='save'){
-          const s=capture(ticket(),latest,Date.now());
-          demand(!records.some(x=>fingerprint(s)===fingerprint(x)),'duplicate');
+        if(cmd==='save'||cmd==='preset'){
+          const one=cmd==='preset';
+          const s=one?sga.capture(selection,latest):capture(ticket(),latest,Date.now());
+          demand(!records.some(x=>fingerprint(s)===fingerprint(x)),one?'dupSG':'duplicate');
           await write([s,...records]);
           draw(true);
           msg(vault?'已加密保存，賽後解鎖可查看核算。':'已記錄在這頁。要留到賽後，請啟用加密保存或保持這頁開啟。');
+          if(one)return {ok:true,message:q('.pp-msg').textContent};
         }else if(cmd==='open'){
           const pass=q('[data-field="pass"]'),repeat=q('[data-field="repeat"]');
           const password=pass.value,match=!repeat||repeat.value===password;
@@ -309,6 +322,7 @@
         }
       }catch(e){
         if(!dead)msg(messages[e.message]||(opening?'密碼不符或加密記錄無法讀取，原記錄已保留。':'操作未完成，請檢查瀏覽器的儲存設定。'));
+        if(!dead&&cmd==='preset')return {ok:false,duplicate:e.message==='dupSG',message:q('.pp-msg').textContent};
       }finally{busy=false;}
     }
     const click=e=>{const b=e.target.closest?.('button[data-pp]');if(b&&target.contains(b))void act(b.dataset.pp);};
@@ -324,7 +338,7 @@
     target.addEventListener('click',click);
     target.addEventListener('keydown',key);
     controls();draw();
-    return Object.freeze({refresh(data){latest=data;draw();},destroy(){
+    return Object.freeze({recordPreset:selection=>act('preset',selection),refresh(data){latest=data;draw();},destroy(){
       dead=true;epoch++;records=[];vault=latest=null;
       root.removeEventListener('pagehide',hide);root.removeEventListener('storage',changed);
       target.removeEventListener('click',click);target.removeEventListener('keydown',key);target.replaceChildren();
@@ -556,6 +570,7 @@
     window.PitchPaths?.mount($('paths-study'),updated?.f47);
     window.PitchReplayStudy?.minutes($('minutes-study'),updated?.f48);
     window.PitchReplayStudy?.cross($('cross-study'),updated?.f50);
+    window.PitchReplayStudy?.shape?.($('shape-study'),updated?.f51);
     window.PitchTail?.mount($('tail-study'),updated?.f45);
     window.PitchStudies?.mount($('football-studies'),updated||{});
     division=target;
@@ -1583,7 +1598,13 @@
     }
     const same=window.PitchSameGame.create(matches,openFromMarket,saved?.same,
       (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target),
-      data.forward?.sg_history);
+      data.forward?.sg_history,{
+        save:request=>journal?.recordPreset(request),
+        show:()=>{
+          switchBoard('multi',true);
+          $('private-slips').scrollIntoView({block:'start'});
+        }
+      });
     const scorers=window.PitchScorers({root:$('scorers'),matches,pending,stale,hkTime,teamName,
       agsHistory:combined||target==='main'?data.forward?.ags_history:undefined,
       forward:combined||target==='main'?data.forward?.ags||[]:[],open:openFromMarket,
