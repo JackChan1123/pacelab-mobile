@@ -1478,3 +1478,190 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
   }
   window.PitchForwardRisk=mount;
 })();
+
+;
+(() => {
+  'use strict';
+  const panels=new WeakMap(),finite=Number.isFinite;
+  const esc=x=>String(x??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num=(n,p=5,sign=false)=>finite(n)?(sign&&n>0?'+':'')+n.toFixed(p).replace('-','−'):'—';
+  const count=n=>Number.isSafeInteger(n)?n.toLocaleString('en-US'):'—';
+  const pct=(n,s=false)=>finite(n)?num(n*100,2,s)+'%':'—';
+  const gap=n=>finite(n)?num(n*100,2,true)+' 個百分點':'—';
+  const ci=v=>v?.length===2&&v.every(finite)?v.map(n=>num(n)).join(' 至 '):'—';
+  const note=x=>'<p>'+esc(x)+'</p>';
+  const heading=x=>'<h3>'+esc(x)+'</h3>';
+  const cards=items=>'<dl>'+items.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
+  function table(label,cols,rows) {
+    if (!rows.length) return note('未有可比較的分數。');
+    return '<div class="tablewrap" role="region" tabindex="0" aria-label="'+esc(label)+'"><table aria-label="'+esc(label)+'"><thead><tr>'+
+      cols.map(v=>'<th scope="col">'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(([name,...values])=>'<tr><th scope="row">'+esc(name)+'</th>'+
+        values.map((v,i)=>'<td data-label="'+esc(cols[i+1])+'">'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  }
+  const tracks={sport:'無賠率',odds:'有賠率'};
+  const tabs={FD:'海外價模擬',corner:'角球壓力測試',gate:'四項主試'};
+  const options={
+    version:['賽事範圍',{F1:'F1 · 五大聯賽',F7:'F7 · 擴充聯賽'}],
+    season:['測試期',{2025:'2025/26 主測',2026:'2026/27 部分季'}],
+    policy:['選腳規則',{both:'雙線交集',...tracks}],
+    formula:['公式',{'2x1':'2×1','3x1':'3×1','3x4':'3×4'}],
+    unit:['評分單位',{ticket:'整票',leg:'單腳'}],
+    branch:['每腳門檻',{U15_90:'15.5 細 ≥ 90%',U15_95:'15.5 細 ≥ 95%',U13_90:'13.5 細 ≥ 90%',
+      U14_90:'14.5 細 ≥ 90%',U15_14_90:'首腳 15.5、其餘 14.5 細 ≥ 90%'}]
+  };
+  function controls(ui) {
+    const tabsHTML='<div class="seg" role="group" aria-label="F37 研究情境">'+Object.entries(tabs).map(([k,title])=>
+      '<button type="button" data-sys-tab="'+k+'" aria-pressed="'+(ui.tab===k)+'">'+title+'</button>').join('')+'</div>';
+    if (ui.tab==='gate') return tabsHTML;
+    return tabsHTML+'<div class="filterbar sy-filters">'+Object.entries(options).filter(([k])=>k!=='branch'||ui.tab==='corner')
+      .map(([k,[label,values]])=>'<label>'+label+'<select data-sys="'+k+'">'+Object.entries(values).map(([key,name])=>
+        '<option value="'+key+'"'+(ui[k]===key?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>').join('')+'</div>';
+  }
+  function verdict(data) {
+    const rows=[];
+    for (const g of data.gates) {
+      for (const p of g.periods||[]) {
+        const result=k=>{
+          const check=p.lines?.[k];
+          if (!p.n||!check) return '—';
+          return 'NLL '+(check.nll_lower?'通過':'未過')+' · 風險 '+(check.risk_not_worse?'通過':'未過');
+        };
+        rows.push([g.version+' · '+(g.branch==='FD'?'海外價':'15.5 細')+' · '+(p.season===2025?'主測':'部分季'),
+          count(p.n),count(p.weeks),p.support?'足夠':'不足',result('sport'),result('odds'),p.passed?'通過':'未過']);
+      }
+    }
+    return note('四項主試只看雙線交集每天第一組 2×1 整票。各版本分開測試海外價和角球 15.5 細每腳至少 90%。每項須同時通過 2025/26 主測及 2026/27 部分季。')+
+      table('F37 預定條件',['版本及測期','可比票','週數','樣本','無賠率','有賠率','該期'],rows)+
+      note('每期至少 100 張可比整票及 20 個有效週。兩線均須改善 NLL，且風險偏差沒有增加。沒有區間便不能確認改善。')+
+      note('F37 減參照的 NLL 差，須在四項比較校正後的 98.75% 區間上限低於零。海外價比較淨利與原模型，角球比較全中與 F30。風險偏差看零派彩或無成功子組的實際比例與預測之差的絕對值。')+
+      note('這是解封後的歷史重建，達標只供後續前瞻研究。未更改 AC1 或任何已封存建議。逐場評分 '+count(data.dashboard_rows)+' 行，模型與公式重用相同賽事。');
+  }
+  function scores(unit,priced,lines,target,risk,primary) {
+    const methods=[];
+    function row(id,label) {
+      const m=unit.models?.[id];
+      if (m) methods.push([label,pct(m.success),pct(m.risk),gap(m.risk_gap),num(m.nll),num(m.risk_nll),
+        ...(priced?[pct(m.ev,true)]:[])]);
+    }
+    for (const k of lines) {
+      row(k,tracks[k]+' · 原模型');
+      if (!priced) row(k+'_f30',tracks[k]+' · F30');
+      row(k+'_shrink',tracks[k]+' · F37');
+    }
+    row('baseline','聯賽基準');
+    if (priced) row('market','海外價去水');
+    const pairs=lines.flatMap(k=>{
+      const p=unit.paired?.[k];
+      return p?[[tracks[k],num(p.delta_nll,5,true),ci(p.ci),...(primary?[ci(p.corrected_ci)]:[]),
+        num(p.delta_risk_nll,5,true),ci(p.risk_ci)]]:[];
+    });
+    return heading('同一組選腳 · 預測與實際')+
+      table('F37 預測風險',[ '模型',target+'預測',risk+'預測','風險差',target+' NLL','風險 NLL',...(priced?['預計淨 ROI']:[])],methods)+
+      note('風險差為實際比例減預測，正數表示低估風險。各方案按原選項比較，假設不同場次結果互相獨立。')+
+      heading('F37 減'+(priced?'原模型':' F30')+' · NLL 差')+
+      table('F37 配對比較',['預測線',target+'差','95% 區間',...(primary?['98.75% 區間']:[]),'風險差值','風險 95% 區間'],pairs)+
+      note('NLL 衡量機率預測損失，負差較好。按英國曆週分組，少於 12 週或無法估計變異時不列區間。'+
+        (primary?'主試另列四項比較校正後的區間。':'此組只作探索。'));
+  }
+  function coverage(c,u,priced,target,risk) {
+    const k=u.kept||{},status=c.status||{};
+    return heading('樣本與保留條件')+
+      note('共 '+count(c.days)+' 個英國賽程日，'+count(c.candidates)+' 場達候選條件。'+count(status.short)+' 日腳數不足，'+
+        (priced?count(status.cap)+' 日超派彩上限，'+count(status.edge)+' 日整票未達門檻，':'')+count(status.ok)+' 日完成組票。')+
+      note('按所選單位，原選 '+count(u.selected)+' 項，已知結果 '+count(u.labelled)+' 項，預測齊備 '+count(u.supported)+
+        ' 項。只評兩者交集，缺場不遞補。')+
+      (priced?'':note('F30 通過 '+count(u.f30)+' 項，欠估計 '+count(u.f30_missing)+' 項。進一步要求 F37 也通過每腳門檻。'))+
+      note('原選項中保留 '+count(u.retained)+' 項'+(u.selected?'（'+pct(u.retained/u.selected)+'）':'')+'，缺替代預測 '+count(u.unavailable)+' 項。'+
+        (priced?'收縮後所需線的每腳及整票預期淨回報仍須達 +5%。':'')+'保留子組只作觀察，不重新排名。')+
+      table('F37 保留子組',['樣本','可比數',target+'比例',risk+'比例',...(priced?['模擬淨 ROI']:[])],
+        [['原選項',u],['保留子組',k]].map(([name,v])=>[name,count(v.n),pct(v.success),pct(v.risk),...(priced?[pct(v.roi,true)]:[])]));
+  }
+  function selection(data,c,unit,priced,target,risk) {
+    const rows=Object.entries({...tracks,both:'雙線交集'}).flatMap(([policy,label])=>{
+      const group=data.cells.find(x=>x.version===c.version&&x.season===c.season&&x.branch===c.branch&&
+        x.formula===c.formula&&x.policy===policy);
+      const s=group?.[unit];
+      if (!s) return [];
+      return [[label,count(s.selected),count(s.n),count(s.weeks),pct(s.success),pct(s.risk),...(priced?[pct(s.roi,true)]:[])]];
+    });
+    return heading('同一測期與公式 · 選腳規則比較')+
+      table('F37 選腳規則',['選法','原選數','可比數','有效週',target+'比例',risk+'比例',...(priced?['模擬淨 ROI']:[])],rows)+
+      note('兩條線各自選腳，雙線交集只取同一選項兩線均達標者。三列可能選中不同比賽，不能直接用結果差距判斷哪條線較準。');
+  }
+  function detail(data,ui) {
+    const priced=ui.tab==='FD', ticket=ui.unit==='ticket',branch=priced?'FD':ui.branch;
+    const c=data.cells.find(v=>v.version===ui.version && v.season===Number(ui.season) && v.policy===ui.policy &&
+      v.formula===ui.formula && v.branch===branch);
+    const u=c?.[ui.unit];
+    if (!u) return note('此組資料未齊，不借用另一線的結果。');
+    const primary=ticket&&ui.policy==='both'&&ui.formula==='2x1'&&(priced||branch==='U15_90');
+    const lines=ui.policy==='both'?['sport','odds']:[ui.policy];
+    const target=priced?'淨利':ticket?'全中':'命中';
+    const risk=priced?'零派彩':ticket?'無成功子組':'失守';
+    const scope=priced?
+      '歷史模擬只用 Football-Data 的 Bet365 非收市報價，涵蓋主客和、入球 2.5 大細和亞洲讓球。沒有時間戳或同時可售證據，不能當成馬會成交或實際獲利。':
+      '角球細盤只驗證機率，沒有當時報價或可售證據。每腳原估計須過指定門檻，不涉及任何金額。';
+    let body=note(scope);
+    body+=cards([['共同'+(ticket?'票數':'腳數'),count(u.n)],['有效週',count(u.weeks)],
+      [target+'比例',pct(u.success)],[risk+'比例',pct(u.risk)],
+      ...(priced?[['全贏比例',pct(u.full)],['模擬淨 ROI',pct(u.roi,true)]]:
+        [ticket?['至少一腳失守',finite(u.full)?pct(1-u.full):'—']:['已知結果',count(u.labelled)],
+          ['F30 通過 / 原選',count(u.f30)+' / '+count(u.selected)]])]);
+    if (!u.n) body+=note('沒有同時具備結果與所有對照預測的樣本，比例和分數留空。');
+    else if (u.n<10) body+=note('只有 '+count(u.n)+' 項可比結果，樣本極少，單一結果足以大幅改變比例。');
+    else if (primary&&(u.n<100||u.weeks<20)) body+=note('可比票數或週數不足，未達主試的樣本要求。');
+    if (priced) body+=note('原選每腳及整票預期淨回報皆至少 +5%。每子注 200 港元，3×4 共四子注。模擬按全贏、贏半、走、輸半或全輸逐腳計算。淨利指派彩高於本金，零派彩指本金全失。');
+    else if (ticket) body+=note(ui.formula==='3x4'?'3×4 少於兩腳命中才算無成功子組。只中兩腳不算全中，也無法判定有淨利。':'全串只要有一腳失守就沒有成功子組。');
+    body+=selection(data,c,ui.unit,priced,target,risk);
+    if (u.n) {
+      body+=note('下表按'+(ui.policy==='both'?'雙線交集的原選項，取兩線全贏率較低者排序，分線計分。':
+        tracks[ui.policy]+'線的原選項獨立計分。'));
+      body+=scores(u,priced,lines,target,risk,primary);
+    }
+    return body+coverage(c,u,priced,target,risk)+
+      note('F37 混合 75% '+(priced?'原模型':'F30 角球分布')+'與 25% 的 2024/25 聯賽先驗。依英國曆日組票，與 AC1 時窗不同。跨公式會重用賽事，不宜合併樣本。'+
+        (priced?'無賠率線先產生預測再用價格篩選。有賠率線可能已使用同一莊家資料。':''));
+  }
+  function draw(root,state) {
+    const {data,ui}=state;
+    const valid=data?.id==='F37'&&data.retrospective===true&&data.archived_pregame===false&&
+      data.corner_prices===false&&data.price_timestamp===null&&Array.isArray(data.cells)&&data.cells.length&&
+      Array.isArray(data.gates)&&data.gates.length===4;
+    if (!valid) {
+      root.replaceChildren();
+      state.html='';
+      return;
+    }
+    const passed=data.gates.filter(g=>g.passed===true).length;
+    const html='<details class="card sy-study"><summary>F37 · 多場過關風險 <span class="count">歷史重建 · '+passed+
+      '/4 主試達標</span></summary>'+controls(ui)+(ui.tab==='gate'?verdict(data):detail(data,ui))+'</details>';
+    if (state.html===html&&root.firstElementChild) return;
+    const open=root.firstElementChild?.open||false;
+    const focus=root.contains(document.activeElement)?document.activeElement.dataset:null;
+    root.innerHTML=state.html=html;
+    root.firstElementChild.open=open;
+    if (focus) Array.from(root.querySelectorAll('[data-sys],[data-sys-tab]')).find(el=>
+      (focus.sys&&el.dataset.sys===focus.sys)||(focus.sysTab&&el.dataset.sysTab===focus.sysTab))?.focus({preventScroll:true});
+  }
+  function mount(root,data) {
+    if (!root) return;
+    let state=panels.get(root);
+    if (!state) {
+      const ui={tab:'FD',...Object.fromEntries(Object.entries(options).map(([k,[,v]])=>[k,Object.keys(v)[0]]))};
+      state={ui};
+      panels.set(root,state);
+      root.addEventListener('click',e=>{
+        const tab=e.target.closest('[data-sys-tab]')?.dataset.sysTab;
+        if (Object.hasOwn(tabs,tab)) {ui.tab=tab;draw(root,state);}
+      });
+      root.addEventListener('change',e=>{
+        const k=e.target.dataset.sys,v=e.target.value;
+        if (Object.hasOwn(options,k)&&Object.hasOwn(options[k][1],v)) {ui[k]=v;draw(root,state);}
+      });
+    }
+    state.data=data;
+    draw(root,state);
+  }
+  window.PitchSystemStudy={mount};
+})();

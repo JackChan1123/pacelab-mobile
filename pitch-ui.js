@@ -1,3 +1,339 @@
+// A private, user-initiated journal. Account and model ledgers never receive user entries.
+;(function (root, factory) {
+  'use strict';
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory;
+  } else root.PitchPaper = factory(root,root.PitchAccumulator,root.PitchBuilder);
+})(typeof window === 'object' ? window : globalThis,function (root,engine,builder) {
+  'use strict';
+  const version='PP1', MAX=40, RETAIN=14*86400000, KEY='pacelab.private.slips.1';
+  const lines=['odds','sport'];
+  const token=t=>typeof t==='string' && /^[a-zA-Z0-9_-]{22}$/.test(t);
+  const validText=s=>typeof s==='string'&&s.trim().length>0&&s.length<=250;
+  const date=s=>typeof s==='string'&&/(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
+  const same=(a,b)=>a===b||!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&
+    Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&
+    Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+  const identity=(m,l)=>m.front_id===l.front_id&&m.home===l.home&&m.away===l.away&&
+    date(m.kickoff)===date(l.kickoff);
+  const getOnly=(a,test)=>{const rows=a.filter(test);return rows.length===1?rows[0]:null;};
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  const demand=(ok,reason='invalid')=>{if(!ok)throw Error(reason);};
+  const expiry=slip=>Math.min(...slip.legs.map(l=>date(l.kickoff)))+RETAIN;
+  const fingerprint=s=>JSON.stringify([s.formula,s.stake,s.legs.map(l=>JSON.stringify(
+    [l.event,l.market,l.player,l.side,l.price,l.version])).sort()]);
+  function validate(s,now) {
+    demand(s?.version===version&&Number.isSafeInteger(s.now)&&s.now<=now&&Array.isArray(s.legs)&&
+      typeof s.formula==='string'&&Number.isSafeInteger(s.stake)&&s.legs.length>=2&&s.legs.length<=8);
+    const keys=new Set();
+    for(const l of s.legs){
+      demand(token(l.event)&&!keys.has(l.event)&&validText(l.front_id)&&validText(l.home)&&validText(l.away)&&
+        (l.market==='AGS'?token(l.player):!l.player&&['F1','F7','F19'].includes(l.version)&&!!l.prices));
+      keys.add(l.event);
+    }
+    const view=engine.evaluate(s.legs,s);
+    demand(view.ok&&!lines.some(k=>s.legs.every(l=>l[k]!=null)&&!view[k]));
+    return view;
+  }
+  // Reidentify the complete market and both forecasts at the instant of the tap.
+  // Never keep a foreign ID, a raw player key or a reference to the mutable feed.
+  function capture(ticket,raw,now=Date.now()){
+    demand(ticket&&ticket.now<=now&&now-ticket.now<=2000&&Array.isArray(ticket.legs)&&
+      ticket.legs.length>=2&&ticket.legs.length<=8&&Array.isArray(raw?.matches),'stale');
+    const legs=ticket.legs.map(l=>{
+      const m=getOnly(raw.matches,x=>String(x.id)===String(l.id)&&identity(x,l));
+      demand(m&&token(m.paper?.token)&&getOnly(raw.matches,x=>x.paper?.token===m.paper.token),'receipt');
+      const ags=l.market==='AGS';
+      let quote,player;
+      if(ags){
+        const o=getOnly(m.ags?.offers||[],x=>x.name_en===l.name_en&&x.name_ch===l.name_ch&&x.side===l.side);
+        demand(o&&token(o.token)&&getOnly(m.ags.offers,x=>x.token===o.token),'receipt');
+        quote=builder.playerLeg(m,o,l.version,now);
+        player=o.token;
+      }else{
+        demand(Array.isArray(m.paper.markets)&&m.paper.markets.includes(l.market),'receipt');
+        quote=builder.catalogue(m,engine,now).get(l.market)?.find(x=>x.side===l.side);
+      }
+      demand(quote&&['market','side','price','version','captured_at','expires_at','kickoff',...lines,
+        ...(ags?['updated_at','source','team','evidence']:['prices'])].every(k=>same(quote[k],l[k])),'stale');
+      const out={event:m.paper.token,id:m.paper.token,home:m.home,away:m.away,home_ch:m.home_ch,away_ch:m.away_ch,
+        front_id:m.front_id,league:m.league,side:l.side,market:l.market,price:l.price,
+        captured_at:l.captured_at,expires_at:l.expires_at,kickoff:l.kickoff,version:l.version,odds:l.odds,sport:l.sport};
+      if(ags)Object.assign(out,{player,trial:true,source:'HKJC',team:l.team,name_en:l.name_en,name_ch:l.name_ch,
+        updated_at:l.updated_at,evidence:l.evidence});
+      else out.prices=l.prices;
+      return out;
+    });
+    const s=copy({version,formula:ticket.formula,stake:ticket.stake,now,legs});
+    validate(s,now);
+    demand(expiry(s)>Math.max(...s.legs.map(l=>date(l.kickoff)))+2*3600000,'span');
+    return s;
+  }
+  function outcome(l,raw,now){
+    const kick=date(l.kickoff);
+    const entries=(Array.isArray(raw?.forward?.paper)?raw.forward.paper:[]).filter(x=>x?.token===l.event);
+    const changed=(raw?.matches||[]).some(m=>m?.paper?.token===l.event&&!identity(m,l));
+    if(changed||entries.length>1)return 'review';
+    if(!entries.length)return 'pending';
+    const r=entries[0],stamp=date(r.verified_at);
+    if(!identity(r,l)||!(kick<stamp&&stamp<=now&&now<kick+RETAIN)||!['settled','partial','review'].includes(r.status))
+      return 'review';
+    const state=l.market==='AGS'?r.players?.[l.player]:r.outcomes?.[l.market]?.[l.side];
+    if(state==null)return r.status==='review'?'review':'pending';
+    return (l.market==='AGS'?['win','loss','refund']:['win','half_win','push','half_loss','loss','void']).includes(state)?
+      state:'review';
+  }
+  // Recheck against each new feed, including withdrawals and corrections.
+  // Original time and original prices, never the latest quote or the current clock.
+  function grade(s,raw,now=Date.now()){
+    const view=validate(s,now), statuses=s.legs.map(l=>outcome(l,raw,now));
+    const pay=engine.settle(s.legs,statuses,s);
+    const result={view,statuses,status:'review',payout:null,profit:null,roi:null};
+    if(pay.ok)Object.assign(result,{status:pay.status,payout:pay.payout,profit:pay.profit,roi:pay.roi});
+    return result;
+  }
+  function totals(grades){
+    const t={settled:0,pending:0,review:0,void:0,stake:0,payout:0,profit:0,roi:null};
+    for(const g of grades){
+      t[g.status]++;
+      if(g.status==='settled'){t.stake+=g.view.stake;t.payout+=g.payout;}
+    }
+    t.payout=Math.round(t.payout*10)/10;
+    t.profit=Math.round((t.payout-t.stake)*10)/10;
+    if(t.stake)t.roi=t.profit/t.stake;
+    return t;
+  }
+
+  // Independent user-set passphrase. A vault never handles the dashboard password.
+  // Only an authenticated envelope is stored, with a different IV on each change.
+  const codec = new TextEncoder();
+  const prefix = codec.encode('PaceLab private football slips v1');
+  const bytes=n=>root.crypto.getRandomValues(new Uint8Array(n));
+  function encode(bytes){
+    let text='';
+    for(let i=0;i<bytes.length;i+=4096)text+=String.fromCharCode(...bytes.subarray(i,i+4096));
+    return root.btoa(text);
+  }
+  function decode(s){
+    demand(typeof s==='string'&&s.length<=1800000);
+    return Uint8Array.from(root.atob(s),v=>v.charCodeAt(0));
+  }
+  async function derive(password,salt){
+    demand(typeof password==='string'&&password.trim().length>=8&&password.length<=256,'short');
+    const api=root.crypto.subtle;
+    const base=await api.importKey('raw',codec.encode(password),'PBKDF2',false,['deriveKey']);
+    return api.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,
+      salt:new Uint8Array([...prefix,...salt])},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  }
+  async function openVault(store,password,expected,now=Date.now()){
+    demand(store.getItem(KEY)===expected,'conflict');
+    const blob=expected===null?null:JSON.parse(expected);
+    if(expected!==null)demand(blob?.v===1&&typeof blob.body==='string');
+    const salt=blob?decode(blob.s):bytes(16);
+    demand(salt.length===16);
+    const key=await derive(password,salt);
+    let records=[],originalCount=0,current=expected;
+    if(blob){
+      const iv=decode(blob.iv);
+      demand(iv.length===12);
+      const buf=await root.crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:prefix},key,decode(blob.body));
+      const saved=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf));
+      demand(Array.isArray(saved)&&saved.length<=MAX);
+      for(const slip of saved)validate(slip,now);
+      originalCount=saved.length; records=saved.filter(s=>expiry(s)>now);
+    }
+    function check(){demand(store.getItem(KEY)===current,'conflict');}
+    function commit(fn){
+      const guarded=async()=>{check();return fn();};
+      return root.navigator?.locks?.request?root.navigator.locks.request(KEY,guarded):guarded();
+    }
+    check();
+    return Object.freeze({records,pruned:records.length<originalCount,
+      async write(slips,active=()=>true){
+        demand(slips.length<=MAX);
+        const iv=bytes(12),payload=codec.encode(JSON.stringify(slips));
+        demand(payload.length<=1300000);
+        const result=await root.crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:prefix},key,payload);
+        const next=JSON.stringify({v:1,s:encode(salt),iv:encode(iv),body:encode(new Uint8Array(result))});
+        return commit(()=>{
+          demand(active(),'closed');
+          store.setItem(KEY,next);
+          current=next;
+        });
+      },
+      async erase(){return commit(()=>{store.removeItem(KEY);current=null;});}
+    });
+  }
+  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const pct=(p,signed=false)=>Number.isFinite(p)?(signed&&p>0?'+':'')+(100*p).toFixed(2)+'%':'—';
+  const hk=t=>new Date(t+28800000).toISOString().slice(5,16).replace('T',' ');
+  const money=n=>Number.isFinite(n)?(n<0?'−':'')+'HK$'+Math.abs(n).toLocaleString('en-US',
+    {maximumFractionDigits:2,minimumFractionDigits:Number.isInteger(n)?0:2}):'—';
+  const statusName={win:'全贏',loss:'全輸',half_win:'贏半',half_loss:'輸半',push:'走盤',refund:'退款',
+    void:'退款',pending:'待核',settled:'已核算',review:'待覆核'};
+  const button=(key,label,cls='')=>'<button type="button" data-pp="'+key+'" class="'+cls+'">'+label+'</button>';
+  const stat=(name,value)=>'<div><small>'+name+'</small><strong>'+value+'</strong></div>';
+  const lineName={odds:'有賠率',sport:'無賠率'};
+  function forecasts(l){
+    return lines.map(k=>{
+      const v=l[k],p=typeof v==='number'?v:v?.win??v?.grades?.win??v?.p;
+      const g=v?.grades||v;
+      return lineName[k]+' '+pct(p)+(v?.refund!=null?' · 退款 '+pct(v.refund):
+        g?.half_win?' · 贏半 '+pct(g.half_win):g?.half_loss?' · 輸半 '+pct(g.half_loss):g?.push?' · 走盤 '+pct(g.push):'');
+    }).join('　');
+  }
+  function renderOne(s,g,index,opened,removing){
+    const label=s.formula.replace('x',' 串 '),v=g.view;
+    const perLine=lines.map(k=>stat(lineName[k]+'預計 ROI',pct(v[k]?.roi,true))).join('');
+    const rows=s.legs.map((l,i)=>{
+      const desc=builder.pickLabel(l);
+      return '<li><div class="pp-result"><b>'+esc(l.front_id+' · '+(l.home_ch||l.home)+' 對 '+(l.away_ch||l.away))+
+        '</b><span>'+statusName[g.statuses[i]]+'</span></div><p>'+esc(desc)+'　× '+l.price.toLocaleString('en-US',
+          {minimumFractionDigits:2,maximumFractionDigits:6})+'</p><small>全贏機率　'+forecasts(l)+'</small>'+
+        '<small>'+esc(l.version)+' · '+hk(date(l.captured_at))+' 取價 · '+hk(date(l.kickoff))+' 開賽</small></li>';
+    }).join('');
+    const head=s.legs.map(l=>esc(l.front_id)).join(' × ');
+    return '<details class="pp-slip" data-slip="'+index+'"'+(opened?' open':'')+'>'+
+      '<summary><span><b>'+label+' · '+money(v.stake)+'</b><small>'+hk(s.now)+' 記錄 · '+head+'</small></span>'+
+      '<span class="pp-state">'+statusName[g.status]+(g.status==='settled'?' · '+pct(g.roi,true):'')+'</span></summary>'+
+      '<div class="pp-body"><div class="pp-metrics">'+perLine+stat('核實模擬派彩',money(g.payout))+
+      stat('模擬淨損益',money(g.profit))+'</div><small>每注 '+money(s.stake)+' · '+v.bets+' 注 · '+
+      (g.status==='void'?'全票退款，不計整體 ROI。':g.status==='review'?'賽事或結果待核對，暫不計損益。':
+       g.status==='pending'?'等候每一關的正式結果。':'按記錄時賠率及核實賽果計算。')+'</small><ol>'+rows+
+      '</ol><div class="pp-actions"><small>'+hk(expiry(s))+' 到期</small>'+
+      (removing?button('cancel','取消')+button('delete-'+index,'確定刪除','pp-danger'):button('remove-'+index,'移除這張票'))+
+      '</div></div></details>';
+  }
+  const messages={
+    short:'請設定 8 至 256 個字元的獨立密碼。',repeat:'兩次輸入的密碼不同。',
+    conflict:'這部裝置的記錄已在另一頁更改。為免覆蓋，請先鎖定，再重新解鎖。',
+    stale:'請先選好至少兩場、確認最新盤口及每注金額，再記錄模擬票。',
+    receipt:'這個盤口尚未取得可配對的賽前封存。請更新報價後再試。',
+    span:'場次相隔接近或超過 14 日，未能在保留期內核算。',
+    full:'最多保留 40 張模擬票，請先移除舊票。',
+    duplicate:'這個組合、金額、版本和賠率已記錄一次。',
+    invalid:'未能核對完整資料，沒有改動記錄。',closed:'記錄已鎖定。'
+  };
+  function mount(target,raw,ticket){
+    const q=s=>target.querySelector(s);
+    let storage=null,vault=null,records=[],busy=false,remove=null,dead=false,epoch=0,latest=raw;
+    let existing=null;
+    try{if(root.crypto?.subtle){storage=root.localStorage;existing=storage.getItem(KEY);}}catch{storage=null;}
+    target.classList.add('pitch-paper');
+    target.innerHTML='<div class="pp-head"><div><h3>我的模擬票</h3><small>只在這部裝置核算 · 香港時間</small></div>'+
+      button('save','記錄這張模擬票','pp-primary')+'</div><p class="pp-note"></p>'+
+      '<div class="pp-lock"></div><p class="pp-msg" role="status" aria-live="polite"></p>'+
+      '<div class="pp-tickets"></div><details class="pp-guide"><summary>賽後怎樣核算</summary>'+
+      '<p>每張票保留選定時的盤線、賠率、模型及金額。更新快照後，逐關核對馬會已確認派彩的結果。改期、缺失或未派彩時不作推算。所有關均核實後，才按原公式逐注計入模擬派彩。</p>'+
+      '<p>個別球員退款或無效關按一倍計。整張退款、待核及待覆核的金額不計入已核算本金。每張模擬票分別計算，重疊場次會重複承受風險。這些記錄不代表已成交，亦不寫入模型成績。</p>'+
+      '<p>每張票由最早開賽起保留 14 日，已鎖定的到期記錄於下次解鎖時清理。上限 40 張，沒有跨裝置同步。</p></details>';
+    const msg=t=>{q('.pp-msg').textContent=t;};
+    function controls(){
+      const mode=vault?'已用獨立密碼加密儲存在此瀏覽器。鎖定或重新開啟後需輸入密碼。':
+        '預設只留在目前頁面。關閉、鎖定或重新載入後會清除。';
+      q('.pp-note').textContent=mode+' 不會上傳或下注。';
+      q('.pp-lock').innerHTML=!storage?'<small>此瀏覽器未提供本機加密儲存。</small>':
+        vault?'<div class="pp-actions">'+button('lock','鎖定模擬票')+button('erase','刪除加密記錄','pp-danger')+'</div>':
+        '<details><summary>'+(existing!==null?'解鎖這部裝置的記錄':'選擇加密保存，賽後再查看')+'</summary>'+
+        '<p>使用獨立的模擬票密碼，請勿輸入網站或投注帳戶密碼。忘記密碼或清除瀏覽資料將無法還原。此頁的臨時模擬票會一併保存。</p>'+
+        '<label>模擬票密碼<input type="password" data-field="pass" maxlength="256" autocomplete="new-password" placeholder="至少 8 個字元"></label>'+
+        (existing===null?'<label>再次輸入<input type="password" data-field="repeat" maxlength="256" autocomplete="new-password"></label>':'')+
+        '<div class="pp-actions">'+button('open',existing===null?'啟用並加密保存':'解鎖並合併記錄','pp-primary')+
+        (existing===null?'':button('erase','刪除加密記錄','pp-danger'))+'</div></details>';
+    }
+    function draw(openFirst=false){
+      if(dead)return;
+      const pane=q('.pp-tickets'), prior=new Set([...pane.querySelectorAll('details.pp-slip[open]')].map(e=>+e.dataset.slip));
+      const now=Date.now();
+      records=records.filter(s=>expiry(s)>now);
+      const list=records.map(s=>grade(s,latest,now));
+      const t=totals(list);
+      pane.innerHTML=list.length?'<div class="pp-metrics">'+stat('已核算 '+t.settled+' 張',money(t.stake))+
+        stat('已核算淨損益',t.stake?money(t.profit):'—')+stat('已核算 ROI',pct(t.roi,true))+
+        stat('待核及覆核',String(t.pending+t.review)+' 張')+'</div>'+
+        list.map((g,i)=>renderOne(records[i],g,i,openFirst?i===0:prior.has(i),remove===i)).join(''):'';
+    }
+    async function write(next){
+      demand(next.length<=MAX,'full');
+      const rev=epoch;
+      if(vault)await vault.write(next,()=>!dead&&rev===epoch);
+      demand(!dead&&rev===epoch,'closed');
+      records=next;
+      remove=null;
+    }
+    function lock(){
+      epoch++;
+      if(vault){records=[];vault=null;}
+      try{existing=storage?.getItem(KEY)??null;}catch{storage=null;}
+      remove=null;controls();draw();msg('模擬票已鎖定。');
+    }
+    async function act(cmd){
+      if(dead||busy)return;
+      busy=true;
+      let opening=false;
+      try{
+        msg('');
+        if(cmd==='save'){
+          const s=capture(ticket(),latest,Date.now());
+          demand(!records.some(x=>fingerprint(s)===fingerprint(x)),'duplicate');
+          await write([s,...records]);
+          draw(true);
+          msg(vault?'已加密保存，賽後解鎖可查看核算。':'已記錄在這頁。要留到賽後，請啟用加密保存或保持這頁開啟。');
+        }else if(cmd==='open'){
+          const pass=q('[data-field="pass"]'),repeat=q('[data-field="repeat"]');
+          const password=pass.value,match=!repeat||repeat.value===password;
+          pass.value='';if(repeat)repeat.value='';
+          demand(match,'repeat');
+          opening=true;
+          const rev=epoch;
+          const box=await openVault(storage,password,existing);
+          const combined=new Map();
+          for(const s of [...box.records,...records])if(!combined.has(fingerprint(s)))combined.set(fingerprint(s),s);
+          const next=[...combined.values()].sort((a,b)=>b.now-a.now);
+          demand(next.length<=MAX,'full');
+          if(box.pruned||records.length||existing===null)await box.write(next,()=>!dead&&rev===epoch);
+          demand(!dead&&rev===epoch,'closed');
+          vault=box;records=next;controls();draw();msg('已解鎖。新增記錄只加密保存在此瀏覽器。');
+        }else if(cmd==='lock')lock();
+        else if(cmd==='erase'){
+          const previous=storage.getItem(KEY);
+          if(vault===null)demand(previous===existing,'conflict');
+          if(!root.confirm('永久刪除這部裝置的所有加密模擬票？刪除後無法還原。'))return;
+          if(vault)await vault.erase();
+          else{demand(storage.getItem(KEY)===previous,'conflict');storage.removeItem(KEY);}
+          lock();msg('已刪除加密記錄。');
+        }else if(cmd==='cancel'){remove=null;draw();}
+        else if(cmd.startsWith('remove-')){remove=+cmd.slice(7);draw();}
+        else if(cmd.startsWith('delete-')&&remove!==null&&+cmd.slice(7)===remove){
+          await write(records.filter((_,i)=>i!==remove));draw();msg('已移除這張模擬票。');
+        }
+      }catch(e){
+        if(!dead)msg(messages[e.message]||(opening?'密碼不符或加密記錄無法讀取，原記錄已保留。':'操作未完成，請檢查瀏覽器的儲存設定。'));
+      }finally{busy=false;}
+    }
+    const click=e=>{const b=e.target.closest?.('button[data-pp]');if(b&&target.contains(b))void act(b.dataset.pp);};
+    const key=e=>{if(e.key==='Enter'&&e.target.dataset.field){e.preventDefault();void act('open');}};
+    const hide=()=>{if(!dead){records=[];lock();msg('');}};
+    const changed=e=>{
+      if(e.key!==KEY&&e.key!==null)return;
+      if(vault){lock();msg('另一頁已更改記錄，請重新解鎖。');}
+      else{existing=storage?.getItem(KEY)??null;controls();}
+    };
+    root.addEventListener('pagehide',hide);
+    root.addEventListener('storage',changed);
+    target.addEventListener('click',click);
+    target.addEventListener('keydown',key);
+    controls();draw();
+    return Object.freeze({refresh(data){latest=data;draw();},destroy(){
+      dead=true;epoch++;records=[];vault=latest=null;
+      root.removeEventListener('pagehide',hide);root.removeEventListener('storage',changed);
+      target.removeEventListener('click',click);target.removeEventListener('keydown',key);target.replaceChildren();
+    }});
+  }
+  return Object.freeze({capture,grade,totals,mount,openVault,fingerprint,expiry,KEY});
+});
+
+;
 // Offline PaceLab match explorer. Keep both model outputs unchanged. Prices
 // enter the paper-return calculation only after the probabilities are read.
 (() => {
@@ -28,7 +364,7 @@
     theme(dark = !dark);
     try { localStorage.setItem('pacelab-theme',dark ? 'dark' : 'light'); } catch {}
   };
-  let controller, source, study, division, builder;
+  let controller, source, study, division, builder, journal;
   const memories=new Map();
   const live = m => !!m.kickoff || m.status?.startsWith('賽前') || !!m.expires_at || !!m.captured_at;
   const extended = m => m.group==='extended';
@@ -99,7 +435,7 @@
       $(key+'-games').textContent=list.filter(pending).length+' 場';
     }
     $('nearest').disabled=!upcoming.length;
-    $('offers').hidden=!upcoming.length&&$('competition').hidden&&!builder;
+    $('offers').hidden=!upcoming.length&&$('competition').hidden&&!builder&&!window.PitchPaper;
     $('nearest').onclick=()=>{
       reload(source,study,'all',{reset:true});
       if (location.hash!=='#matches') location.hash='matches';
@@ -135,11 +471,14 @@
     selected.sort((a,b)=>phase(a)-phase(b) || (live(a)?1:-1)*(when(a)-when(b)) ||
       String(a.front_id||a.id).localeCompare(String(b.front_id||b.id),'en',{numeric:true}));
     const nextKickoff=Math.min(...upcoming.map(m=>Date.parse(m.kickoff)).filter(Number.isFinite));
-    if (upcoming.length||builder) {
-      builder=window.PitchBuilder.mount($('builder'),raw,{onRefresh:()=>$('reload').click()});
+    if (upcoming.length||builder||window.PitchPaper) {
+      builder=window.PitchBuilder.mount($('builder'),raw,{onRefresh:()=>$('reload').click(),systems:updated?.f37});
+      if (journal) journal.refresh(raw);
+      else if (window.PitchPaper) journal=window.PitchPaper.mount($('private-slips'),raw,()=>builder.ticket());
     }
     controller=mount({...raw,matches:selected,forward},subset,state,isExtra,!$('competition').hidden,target,nextKickoff);
     window.PitchAccReview?.create($('acc-review'),raw.forward?.accumulator);
+    window.PitchSystemStudy?.mount($('system-study'),updated?.f37);
     window.PitchStudies?.mount($('football-studies'),updated||{});
     division=target;
     const added = versions.filter(v=>v.metrics?.length && !study?.versions?.some(old=>old.id===v.id && old.metrics?.length));

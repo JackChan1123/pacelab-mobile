@@ -935,7 +935,7 @@
       note('暫無已鎖定模擬票。香港時間每日零時至上午 11 時前，等候首份有效完整封存，用於當日中午至翌日中午前開賽的場次。');
     const body = '<div class="ac-report card"><div class="panel-head"><h2>每日預設多場過關 <small>AC1</small></h2>'+
       '<span class="count">'+stamp+'</span></div>'+
-      '<p class="ac-disclosure">只核算系統預設的賽前模擬票。私人自選不會儲存或納入報告，系統不會下注。</p>'+board;
+      '<p class="ac-disclosure">只核算系統預設的賽前模擬票。私人自選由這部裝置獨立核算，不會上傳或納入報告，系統不會下注。</p>'+board;
     const signature = body+instructions(data,false);
     if (signature===state.body && el.firstElementChild) return;
     const focus = el.contains(document.activeElement)?document.activeElement:null;
@@ -1571,6 +1571,36 @@
       '<div class="'+(check.qualifies?'pb-good':'pb-caution')+'">'+note+'</div></div>';
   }
 
+  function historyNote(systems,legs,formula){
+    if(!Array.isArray(systems?.cells)||!Array.isArray(systems.gates)||systems.gates.length!==4||
+        legs.some(l=>!['F1','F7'].includes(l.version)))return '';
+    const version=legs[0].version;
+    const code=legs.every(l=>l.version===version);
+    const fd=legs.every(l=>l.market==='HAD'||l.market==='HIL:2.5'||family(l.market)==='HDC');
+    const cs=legs.every(l=>l.side==='U'&&family(l.market)==='CHL'&&tracks.every(k=>metric(l,k).p>=.90));
+    let branch=fd?'FD':'';
+    if(cs){
+      for(const limit of ['13.5','14.5','15.5']){
+        if(legs.every(l=>l.market==='CHL:'+limit))branch='U'+limit.slice(0,2)+'_90';
+      }
+      if(legs.every((l,i)=>l.market===(i===0?'CHL:15.5':'CHL:14.5')))branch='U15_14_90';
+    }
+    const cell=code&&branch&&systems.cells.find(c=>c.version===version&&c.season===2025&&
+      c.branch===branch&&c.policy==='both'&&c.formula===formula);
+    const t=cell?.ticket;
+    let ref='沒有同範圍、公式及類別的可靠回報對照。';
+    if(t?.n>=10){
+      const pre=version+' · 2025/26 雙線交集 '+formula.replace('x',' 串 ')+'，';
+      if(fd&&finite(t.roi)&&finite(t.risk))ref=pre+'海外盤 '+t.n+' 張模擬票的 ROI 為 '+pct(t.roi,true)+
+        '，零派彩 '+pct(t.risk)+'。只含主客和、入球 2.5 大細與亞洲讓球，並非這張票的馬會往績。';
+      else if(!fd&&finite(t.risk))ref=pre+'角球細盤壓力測試 '+t.n+' 組，'+
+        (formula==='3x4'?'無成功子組':'未全中')+' '+pct(t.risk)+'。沒有報價，不能推算回報。';
+    }else if(t)ref='同類別只有 '+t.n+' 組可比結果，樣本不足。';
+    const n=systems.gates.filter(g=>g.passed===true).length;
+    return '<div class="pb-study"><b>風險參照 · '+n+'/4 項主試達標</b>'+esc(ref)+
+      ' 預計 ROI 達標仍可能虧損。 <a href="#system-study" data-pb="history">查看 F37 研究</a></div>';
+  }
+
   function mount(root,raw,options={}) {
     if (!root) throw Error('Missing PitchBuilder container');
     if (instances.has(root)) {
@@ -1793,7 +1823,7 @@
           ' · '+esc(pickLabel(l))+' × '+price(l.price)+'</p>').join('')+
         '<p>整組預計 ROI　有賠率 '+pct(result.odds.roi,true)+'　無賠率 '+pct(result.sport.roi,true)+'</p>'+
         (comparison?'<p>本金全失　有賠率 '+pct(result.odds.wipeout)+'　無賠率 '+pct(result.sport.wipeout)+'</p>'+
-          calibrationView(comparison):'')+
+          calibrationView(comparison):'')+historyNote(config.systems,legs,result.formula)+
         action('apply','套用這組','',comparison&&!comparison.qualifies?'pb-light':'pb-primary')+
         action('cancel','取消','','pb-text')+'</div>';
     }
@@ -1829,7 +1859,8 @@
         pair('打和機率',x=>pct(x.even))+pair('淨輸機率',x=>pct(x.loss))+
         pair('預計派彩',x=>money(x.expectedPayout))+'</details>'+
         (comparison?'<p class="pb-fine">原模型　'+esc(lower+advice)+'</p>'+calibrationView(comparison):
-          '<p class="'+(ok?'pb-good':'pb-caution')+'">'+esc(lower+advice)+'</p>');
+          '<p class="'+(ok?'pb-good':'pb-caution')+'">'+esc(lower+advice)+'</p>')+
+        historyNote(config.systems,legs,result.formula);
     }
     function slip() {
       const groups=current.selected;
@@ -1962,6 +1993,11 @@
       return JSON.parse(JSON.stringify({legs,...spec}));
     }
     function click(e) {
+      if(e.target.closest('a[data-pb="history"]')?.dataset?.pb==='history'){
+        const info=root.ownerDocument?.getElementById?.('system-study')?.querySelector('details');
+        if(info)info.open=true;
+        return;
+      }
       const el=e.target.closest('button[data-pb]');
       if (!el || el.disabled || !root.contains(el) || !current) return;
       const {pb:cmd,match:id,side}=el.dataset;
@@ -2086,5 +2122,5 @@
     return api;
   }
 
-  return Object.freeze({mount,catalogue,recommend,compareCorners,playerLeg,keyOf});
+  return Object.freeze({mount,catalogue,recommend,compareCorners,playerLeg,keyOf,pickLabel,historyNote});
 });
