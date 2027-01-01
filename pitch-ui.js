@@ -886,7 +886,8 @@
       $('all-lines').hidden=!pending(m);
       $('see-same').hidden=!pending(m)||!m.same_game?.offers?.length;
       $('see-scorers').hidden=!pending(m)||!m.ags?.offers?.length;
-      $('add-multi').hidden=!pending(m)||!hasQuote(m)||stale(m);
+      $('add-multi').hidden=!pending(m)||!hasQuote(m)||stale(m)||liveId!==editionOf(m);
+      $('add-multi').textContent='到多場選盤';
       const quick = cornerVersion(liveId)?keys.slice(0,5):limited || (liveId==='F20'?['HAD','HDC','HIL:2.5','CRS','CHL:10.5','FOUL:24.5']:
         liveId==='F17'||rotationModel(liveId)?['HAD','HDC','HIL:2.5','CRS','TTG','OOE','BTTS']:
         ['HAD','HDC','HIL:2.5','CRS','HFT','CHL:10.5','FOUL:22.5']).filter(k=>keys.includes(k));
@@ -909,6 +910,7 @@
     $('breakdown').onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.dataset.legLink)return useLink(b,detailLinks);
       if (b.id === 'result') showResult = !showResult;
       else if (b.id === 'all') showAll = !showAll;
       else if (b.dataset.view) {
@@ -1066,6 +1068,51 @@
         '<small>馬會 '+q+' · 公平 '+number(fairPrice(view,line,k))+' · 淨 ROI '+signed(view.ev(line,k))+'</small>'+
         '<small class="guidance">建議　'+action+'</small></article>';
     }
+    let slipId=0,changedSlip=false;
+    const detailLinks=new Map(),boardLinks=new Map();
+    function addButton(m,key,view,side,across=false) {
+      const v=combined?editionOf(m):liveId;
+      if (!builder?.offer||!view.hasPrices||view.observation||v!==editionOf(m)||!pending(m)||
+          stale(m)||!lines.some(t=>finite(view.ev(t,side)))||
+          lines.some(t=>view.p[t]?.[side]!=null&&blockedLine(m,v,t)))return '';
+      const quote=builder.offer({match:data.matches[matches.indexOf(m)],id:m.id,key,side,version:v,
+        prices:view.prices,price:view.prices[side],line:view.a?.line,
+        sport:view.p.sport?.[side],odds:view.p.odds?.[side]});
+      if(!quote)return '';
+      const i=String(++slipId);
+      (across?boardLinks:detailLinks).set(i,quote);
+      const label={add:'＋ 加入多場',replace:'替換此場',review:'檢查原票',same:'✓ 已加入'}[quote.action];
+      const title=[label,m.front_id,v,quote.label].join(' · ');
+      return '<button class="leg-link" type="button" data-leg-link="'+i+'" aria-label="'+esc(title)+'">'+label+'</button>';
+    }
+    function useLink(b,links) {
+      const i=b.dataset.legLink, quote=links.get(i);
+      if(!quote||!b.isConnected)return;
+      const holder=b.closest('th');
+      const origin=holder.querySelector('.leg-link');
+      const msg=holder.querySelector('.leg-reply');
+      if (b.dataset.reply==='cancel'){
+        msg.remove();origin.focus({preventScroll:true});return;
+      }
+      const confirm=b.dataset.reply==='confirm';
+      if (quote.action==='replace'&&!confirm) {
+        if(msg){msg.remove();return;}
+        const reply=type=>' type="button" data-leg-link="'+i+'" data-reply="'+type+'"';
+        holder.insertAdjacentHTML('beforeend','<div class="leg-reply" role="group" aria-label="更換同場選項">'+
+          '<b>同場只可選一項</b><p>原選 '+esc(quote.before)+'</p><p>改為 '+esc(quote.label)+'</p>'+
+          '<button'+reply('cancel')+'>保留原選</button><button'+reply('confirm')+'>確認替換</button></div>');
+        holder.querySelector('[data-reply="cancel"]').focus({preventScroll:true});
+        return;
+      }
+      if (!quote.apply(confirm)) {
+        msg?.remove();
+        holder.insertAdjacentHTML('beforeend','<div class="leg-reply" role="status">未能加入。請核對最新報價及原票，最多選八場。</div>');
+        return;
+      }
+      switchBoard('multi');
+      const slip=$('builder').querySelector('.pb-slip');
+      (slip||$('offers')).scrollIntoView({block:'start'});
+    }
     function offerTable(items,across=false) {
       const pair=fn=>lines.map(line=>'<span class="ticket-value">'+fn(line)+'</span>').join('');
       const rows=items.map(({m,key,view,k},index)=>{
@@ -1078,7 +1125,8 @@
             liveId==='F22'&&m.versions?.F22?.rotation?.source==='missing'?'僅球隊基準':'',marketName(key)].filter(Boolean).join(' · '))+'</small>':'';
         const point=l=>view.ev(l,k);
         const profit=l=>finite(point(l))?(point(l)>0?'+':point(l)<0?'−':'')+'$'+number(Math.abs(point(l)*10)):'—';
-        return row(game+'<div>'+quote+'</div>',[sides,pair(l=>pct(chance(view,l,k))),pair(l=>number(fairPrice(view,l,k))),
+        const add=addButton(m,key,view,k,across);
+        return row(game+'<div class="leg-option"><div>'+quote+'</div>'+add+'</div>',[sides,pair(l=>pct(chance(view,l,k))),pair(l=>number(fairPrice(view,l,k))),
           pair(l=>other(m)?signed(point(l)):evText(point(l))),pair(profit),pair(l=>esc(reason(m,view,l,k)))]);
       });
       const cols=[across?'賽事及選項':'投注選項','模型','機率','公平價','預計淨 ROI','每注損益','建議'];
@@ -1203,6 +1251,7 @@
       }
     }
     function renderMatch() {
+      detailLinks.clear();
       const m = matches[active];
       const block = $('breakdown');
       versionOptions();
@@ -1264,7 +1313,8 @@
       const rows = (showAll ? keys : keys.slice(0,8)).map(k=>{
         const gap = (p.sport[k]-p.odds[k])*100;
         const quote = valid(k) ? number(prices[k]) : '—';
-        return row(name(k)+(showResult && String(actual)===k ? ' ✓' : ''), pricesView ?
+        return row(name(k)+(showResult && String(actual)===k ? ' ✓' : '')+
+          (!ticket?addButton(m,market,view,k):''), pricesView ?
           [quote,hasPrices?pct(1/prices[k]/overround):'—',...lines.flatMap(line=>[number(1/p[line][k]),evText(ev(line,k))])] :
           [probabilityCell('odds',k),probabilityCell('sport',k),finite(gap) ? (gap>0?'+':'')+number(gap,1) : '—',quote],
           showResult && String(actual)===k ? 'outcome' : '');
@@ -1345,6 +1395,7 @@
       for (const f of [lineFilter,scope,coverage,rule]) f.onchange=()=>{boardPage=0;drawBoard();};
     }
     function showBoardPage() {
+      boardLinks.clear();
       const pages=Math.ceil(boardRows.length/boardSize);
       boardPage=Math.max(0,Math.min(boardPage,pages-1));
       visibleRows=boardRows.slice(boardPage*boardSize,(boardPage+1)*boardSize);
@@ -1438,7 +1489,8 @@
       else { $('board-rows').replaceChildren(); boardRows=[];visibleRows=[]; }
       if (boardMode==='same') same.draw();
       if (boardMode==='scorers') scorers.draw();
-      if (boardMode==='multi') builder?.refresh();
+      if (boardMode==='multi') {builder?.refresh();changedSlip=true;}
+      if (match&&changedSlip&&!$('detail').hidden) {changedSlip=false;renderMatch();}
       if (scroll) $('offers').scrollIntoView({block:'start'});
     }
     function openBoard(mode,fixture) {
@@ -1471,6 +1523,8 @@
       boardPage+=d;drawBoard();$('offers').scrollIntoView({block:'start'});
     };
     $('board-rows').onclick=e=>{
+      const leg=e.target.closest('[data-leg-link]');
+      if (leg)return useLink(leg,boardLinks);
       const button=e.target.closest('[data-ticket]');
       if (!button) return;
       const selected=visibleRows[Number(button.dataset.ticket)];

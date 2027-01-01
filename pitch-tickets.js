@@ -312,7 +312,10 @@
         observe?'F19 只評估無賠率線的預測。':'候選門檻為該線預計 ROI 至少 +5%，雙線需同時達標。兩類統計有重疊，請分開比較。';
       box.innerHTML='<p><strong>'+r.matches+' 場 · '+r.targets+' 項有預測</strong>，其中 '+r.verified+
         ' 項已核實輸贏，'+r.refunds+' 項退款。'+(Number.isInteger(r.review)&&r.review>0?
-        '另有 '+r.review+' 項賽果記錄有分歧，暫不計入回報。':'')+(observe?'只作觀察，沒有入選回報。':
+        '另有 '+r.review+' 項賽果記錄有分歧，暫不計分或計入回報。':'')+
+        (Number.isSafeInteger(r.legacy_unscored)&&r.legacy_unscored>0?
+        '舊合計無法拆分，另有 '+r.legacy_unscored+' 項暫不計分或計入回報。':'')+
+        (observe?'只作觀察，沒有入選回報。':
           r.frozen+' 場在封存時已鎖定篩選規則。較早紀錄只評估預測。')+'</p>'+
         '<div class="sg-scorecards">'+metrics.map(x=>'<div class="'+x.rule+'"><b>'+(labels[x.rule]||'雙線同選')+'</b>'+
           (observe?'':'<span>入選 '+x.selected+' · 已結 '+x.bets+' · 中 '+x.won+'</span>'+
@@ -2014,10 +2017,60 @@
       note='';
       draw();
     }
-    function add(id,k,side) {
+    // A table row supplies an observed quote, never a replacement price or
+    // prediction. Bind the offer to this snapshot, fixture and existing slip.
+    function inspected(r) {
+      if (destroyed||!engine||!r?.match||!current) return null;
+      const m=r.match, id=String(m.id), game=current.valid.get(id), v=version(m);
+      if (!game||game.m!==m||String(r.id)!==id||!/^FB\d{3,6}$/.test(m.front_id)||
+          r.version!==v||m.quoted!==true||unavailable(m,clock())||r.observation) return null;
+      const alias=r.key==='HDC', split=alias?m.asian:m.splits?.[r.key];
+      const market=alias?'HDC:'+split?.line:r.key;
+      const leg=game.catalog.get(market)?.find(l=>l.side===r.side);
+      if (!leg||isPlayer(leg)||leg.version!==v||leg.alias!==alias||leg.split!==!!split||
+          leg.price!==r.price||Number(leg.price.toFixed(2))!==r.price||r.line!==split?.line||!tracks.some(t=>leg[t]!=null)||
+          (v==='F19'&&leg.sport==null)) return null;
+      const model=v==='F1'?m:m.versions?.[v];
+      const detail=alias?model?.asian:model?.splits?.[market];
+      const valid=part=>part&&part.quoted!==false&&part.suspended!==true&&part.onSale!==false&&
+        !['SUSPENDED','CLOSED','STOPPED'].includes(part.status)&&
+        !part.sameGame&&!part.observation&&(!Object.hasOwn(part,'version')||part.version===v)&&
+        ['id','front_id'].every(k=>!Object.hasOwn(part,k)||String(part[k])===String(m[k]))&&
+        ['allUp','all_up'].every(k=>!Object.hasOwn(part,k)||part[k]===true)&&
+        ['captured_at','expires_at','kickoff'].every(k=>!Object.hasOwn(part,k)||when(part[k])===when(m[k]));
+      const sides=engine.sides(market);
+      const exact=book=>engine.validBook(market,book)&&sides.every(s=>book[s]===leg.prices[s]);
+      if (!valid(m)||!valid(model)||!exact(r.prices)||!exact(split?split.prices:m.prices?.[market])||
+          split&&(!valid(split)||!valid(detail)||detail.line!==r.line||!exact(detail.prices))||
+          !split&&model.prices?.[market]!==undefined&&!exact(model.prices[market])) return null;
+      for (const t of tracks) {
+        const displayed=r[t]??null;
+        if (displayed!==leg[t]||displayed!=null&&config.blocked?.(m,v,t))return null;
+      }
+      const old=current.selected.find(s=>s.id===id);
+      const first=old?.saved.leg;
+      const action=old?.status?'review':!first?'add':keyOf(first)===keyOf(leg)?'same':'replace';
+      const stamp=JSON.stringify([identity(m),id,v,market,r.side,leg.prices,leg.sport,leg.odds,
+        leg.captured_at,leg.expires_at,action,first&&[keyOf(first),first.price]]);
+      const label=l=>pickLabel(l)+' × '+price(l.price);
+      return {id,market,action,stamp,label:label(leg),before:first?label(first):''};
+    }
+    function offer(r) {
+      const check=inspected(r);
+      if(!check)return null;
+      const {id,market,action,label,before,stamp}=check;
+      return {action,label,before,apply:confirmed=>add(id,market,r.side,{r,stamp,confirmed})};
+    }
+    function add(id,k,side,external=null) {
       if (destroyed || !engine) return false;
       if (k==='AGS') return false; // Require the specific live offer and a version.
       current=lookup(clock());
+      if (external) {
+        const next=inspected(external.r);
+        if (!next||next.stamp!==external.stamp||next.id!==id||next.market!==k) return false;
+        if (next.action==='replace'&&external.confirmed!==true) return false;
+        if (next.action==='review'||next.action==='same') return true;
+      }
       id=String(id);
       const g=current.valid.get(id);
       if (!g) { note='這場沒有可用的賽前報價。'; draw(); return false; }
@@ -2195,7 +2248,7 @@
     for (const [name,listener] of Object.entries(handlers)) root.addEventListener(name,listener);
     root.ownerDocument?.addEventListener('visibilitychange',visible);
     const api = Object.freeze({
-      add,addPlayer,ticket,refresh,
+      add,addPlayer,offer,ticket,refresh,
       update(nextRaw,nextOptions={}) {
         if (destroyed) return;
         data=nextRaw;

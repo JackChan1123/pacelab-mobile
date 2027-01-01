@@ -717,6 +717,24 @@ footer a{color:var(--blue-deep)}
  #offer-switch button,#nearest{font-size:11.5px}
 }
 
+/* Keep the match link and the separate, quote-specific paper ticket action. */
+.leg-option{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 9px}
+.leg-link,.leg-reply button{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;border-radius:9px;
+  font-size:12px;font-weight:620;color:var(--blue-deep);background:var(--pale);min-height:34px;padding:5px 10px;border:1px solid transparent;cursor:pointer}
+.leg-link:hover,.leg-reply button:hover{border-color:var(--blue)}
+.probs .leg-link,.prices .leg-link{display:flex;margin-top:5px;font-size:11.5px;padding-inline:6px}
+.leg-reply{margin-top:8px;padding:10px;background:var(--hover);border:1px solid var(--line);border-radius:9px;font-size:12px;
+  white-space:normal;line-height:1.55;min-width:145px;max-width:300px;color:var(--ink);text-align:left;overflow-wrap:anywhere}
+.leg-reply p{margin:4px 0;font-size:12px;font-weight:450;color:var(--body)}
+.leg-reply button{margin:3px 5px 0 0}
+.leg-reply [data-reply="confirm"]{background:var(--blue);color:var(--card)}
+#builder .pb-slip{scroll-margin-top:90px}
+@media(max-width:760px){
+  .leg-link,.leg-reply button{min-height:40px}
+  .leg-reply{max-width:none}
+  .leg-option{gap:4px}
+}
+
 /* Host provides the brand, sport switch, refresh and lock controls. */
 .topbar{display:flex;align-items:center;gap:12px;height:52px}
 .topbar nav{display:flex;flex:1;align-items:stretch;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
