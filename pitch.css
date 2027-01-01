@@ -1200,6 +1200,12 @@ footer a{color:var(--blue-deep)}
 }
 .pitch-builder .pb-total {scroll-margin-top:76px}
 .pitch-builder button.pb-compare-toggle {margin-top:12px;width:100%;min-height:42px;white-space:normal}
+.pitch-builder .pb-dependence{margin-top:10px;border-top:1px solid var(--line);line-height:1.55;scroll-margin-top:72px}
+.pitch-builder .pb-dependence summary{padding-block:11px;color:var(--ink);font-size:14px;font-weight:650;cursor:pointer}
+.pitch-builder .pb-dependence h4{font-size:14px;margin:14px 0 5px}
+.pitch-builder .pb-dependence p{font-size:12px;color:var(--muted);margin:0 0 10px}
+.pitch-builder .pb-dependence .pb-result-row{grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr));gap:4px;overflow-wrap:anywhere}
+.pitch-builder .pb-dependence .pb-label{margin-top:9px}
 .pitch-builder button.pb-compare-toggle::after {content:'＋';font-size:16px}
 .pitch-builder button.pb-compare-toggle[aria-expanded=true]::after {content:'−'}
 .pitch-builder .pb-compare {font-size:13px;line-height:1.58;padding:13px 0 3px;scroll-margin-top:70px}

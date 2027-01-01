@@ -8,16 +8,16 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=29">
-  <link rel="stylesheet" href="./pitch.css?v=29">
-  <link rel="stylesheet" href="./pitch-reviews.css?v=29">
-  <script defer src="./pitch-panels.js?v=29"></script>
-  <script defer src="./pitch-gaps.js?v=29"></script>
-  <script defer src="./pitch-analysis.js?v=29"></script>
-  <script defer src="./pitch-reviews.js?v=29"></script>
-  <script defer src="./pitch-tickets.js?v=29"></script>
-  <script defer src="./pitch-ui.js?v=29"></script>
-  <script defer src="./pitch-bridge.js?v=29"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=30">
+  <link rel="stylesheet" href="./pitch.css?v=30">
+  <link rel="stylesheet" href="./pitch-reviews.css?v=30">
+  <script defer src="./pitch-panels.js?v=30"></script>
+  <script defer src="./pitch-gaps.js?v=30"></script>
+  <script defer src="./pitch-analysis.js?v=30"></script>
+  <script defer src="./pitch-reviews.js?v=30"></script>
+  <script defer src="./pitch-tickets.js?v=30"></script>
+  <script defer src="./pitch-ui.js?v=30"></script>
+  <script defer src="./pitch-bridge.js?v=30"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -129,6 +129,7 @@
           <button class="outline" id="sg-prev">上一頁</button><span id="sg-page"></span><button class="outline" id="sg-next">下一頁</button>
         </div>
         <p class="table-note">只供賽前單場試算，不能加入多場過關。任一關獲退款，整組退款。預計 ROI 假設比賽正常完成且票價不變，實際派彩以馬會確認為準。</p>
+        <div id="sg-before" hidden></div>
         <details id="sg-archive">
           <summary>賽前封存與賽後核算</summary>
           <div class="actions">
@@ -377,6 +378,8 @@
       <section id="forward-risk" aria-label="單盤前瞻損益診斷" hidden></section>
       <div id="forward-exposure" hidden></div>
       <section id="acc-review" aria-label="預設多場過關前瞻核算" hidden></section>
+      <div id="selection-study" hidden></div>
+      <div id="monthly-study" hidden></div>
       <div id="shape-study" hidden></div>
       <div id="cross-study" hidden></div>
       <div id="minutes-study" hidden></div>

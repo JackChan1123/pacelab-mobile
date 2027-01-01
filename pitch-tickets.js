@@ -807,234 +807,6 @@
 })(typeof window==='undefined'?globalThis:window);
 
 ;
-// AC1 only reads the published paper ledger. There is no link to the private bet builder.
-(() => {
-  'use strict';
-  const instances = new WeakMap();
-  const versions = {F1:'F1 · 五大聯賽', F7:'F7 · 擴充聯賽'};
-  const policies = {both:'雙線達標', sport:'無賠率', odds:'有賠率'};
-  const formulas = {'2x1':'2 串 1','3x1':'3 串 1','3x4':'3 串 4'};
-  const stages = {pending:'待核對',review:'賽果爭議',settled:'已核算',void:'全票退款',unresolved:'未能核實'};
-  const results = {win:'全贏',half_win:'半贏',push:'退回本金',half_loss:'半輸',loss:'全輸',void:'退款',review:'賽果爭議'};
-  const markets = {
-    HAD:'主客和',FHA:'半場主客和',HHA:'讓球主客和',HDC:'讓球',FHH:'半場讓球',
-    CRS:'波膽',FCS:'半場波膽',TTG:'總入球',HFT:'半全場',FTS:'第一隊入球',OOE:'入球單雙',
-    HIL:'入球大細',FHL:'半場入球大細',HLH:'主隊入球大細',HLA:'客隊入球大細',
-    FLH:'半場主隊入球大細',FLA:'半場客隊入球大細',CHL:'角球大細',FCH:'半場角球大細',
-    CHD:'角球讓球',FHC:'半場角球讓球',CHH:'主隊角球大細',CHA:'客隊角球大細',
-    CFH:'半場主隊角球大細',CFA:'半場客隊角球大細'
-  };
-  const sides = {H:'主勝',A:'客勝',D:'和局',O:'大',U:'細',HO0:'主其他 · 客無入球',
-    HO1:'主其他 · 客有入球',AO0:'客其他 · 主無入球',AO1:'客其他 · 主有入球',DO:'其他和局'};
-  const finite = Number.isFinite;
-  const esc = x => String(x ?? '—').replace(/[&<>"']/g,c=>({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  }[c]));
-  const pick = (map,k,fallback) => Object.hasOwn(map,k)?map[k]:fallback;
-  const count = n => finite(n)?n.toLocaleString('en-US'):'—';
-  const signed = n => n>0?'+'+n:String(n).replace('-','−');
-  const pct = (n,sign=false) => finite(n)?(sign&&n>0?'+':'')+(100*n).toFixed(2).replace('-','−')+'%':'—';
-  const points = n => finite(n)?(n>0?'+':'')+(100*n).toFixed(2).replace('-','−')+' 個百分點':'—';
-  const money = n => finite(n)?(n<0?'−':'')+'HK$'+Math.abs(n).toLocaleString('en-US',{maximumFractionDigits:2}):'—';
-  const price = n => finite(n)?n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6}):'—';
-  const time = (iso,short=false) => {
-    if (typeof iso!=='string'||!/(Z|[+-]\d{2}:\d{2})$/.test(iso)||!finite(Date.parse(iso))) return '—';
-    return new Date(Date.parse(iso)+8*3600000).toISOString().slice(short?5:0,short?16:19).replace('T',' ');
-  };
-  const note = text => '<p class="ac-note">'+esc(text)+'</p>';
-  const array = v => Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
-  function legName({market,side}) {
-    const [kind,line] = String(market||'').split(':');
-    const label = pick(markets,kind,kind);
-    const team = {H:'主隊',A:'客隊',N:'無入球'};
-    const result = {H:'主',D:'和',A:'客'};
-    const h = Number(line);
-    if (['HDC','CHD','FHH','FHC'].includes(kind) && finite(h) && ['H','A'].includes(side))
-      return label+' · '+team[side]+' '+signed(side==='A'?-h:h);
-    if (kind==='HFT' && /^[HDA]{2}$/.test(side)) return label+' · '+result[side[0]]+'／'+result[side[1]];
-    if (kind==='OOE') return label+' · '+pick({O:'單',E:'雙'},side,side);
-    if (kind==='FTS') return label+' · '+pick(team,side,side);
-    if (kind==='TTG') return label+' · '+(side==='7+'?'7 球或以上':side+' 球');
-    const mark = kind==='HHA' && finite(h)?'（主 '+signed(h)+'）':line?' '+line:'';
-    return label+mark+' · '+pick(sides,side,side);
-  }
-  const metrics = (pairs,cls='') => '<dl class="ac-stats '+cls+'">'+pairs.map(([k,v])=>
-    '<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
-
-  function choices(key,label,items,current) {
-    return '<div class="seg" role="group" aria-label="'+label+'">'+Object.entries(items).map(([code,name])=>
-      '<button type="button" data-ac="'+key+'" data-value="'+code+'" aria-pressed="'+(current===code)+'">'+name+'</button>').join('')+'</div>';
-  }
-  function probabilities(values,scope,rule=values?.policy) {
-    const headers = ['盈利機率','全失機率','預計淨 ROI'];
-    return '<div class="ac-probs" role="group" aria-label="'+esc(scope)+'">'+
-      ['sport','odds'].filter(line=>rule==='both' || rule===line).map(line=>{
-        const v = values?.[line];
-        const missing = !v || ![v.p_profit,v.p_wipeout,v.ev].some(finite);
-        return '<div class="ac-line ac-'+line+'"><b>'+policies[line]+'</b>'+
-          (missing?'<span>此線未有預測</span>':metrics([[headers[0],pct(v.p_profit)],[headers[1],pct(v.p_wipeout)],[headers[2],pct(v.ev,true)]]))+
-          '</div>';
-      }).join('')+'</div>';
-  }
-  function legs(ticket) {
-    return '<ol class="ac-legs">'+array(ticket.legs).map((leg,i)=>{
-      const teams = [leg.home_ch,leg.away_ch].filter(Boolean).join(' 對 ');
-      const event = [leg.front_id,time(leg.kickoff,true)].filter(Boolean).join(' · ');
-      return '<li><span class="ac-index">'+(i+1)+'</span><div><small>'+esc(event)+'</small>'+
-        (teams?'<b>'+esc(teams)+'</b>':'')+'<span>'+esc(legName(leg))+'</span></div>'+
-        '<div class="ac-price"><b>'+price(leg.price)+'</b><small'+(leg.outcome==='review'?' class="ac-review"':'')+'>'+
-        esc(pick(results,leg.outcome,'待核對'))+'</small></div></li>';
-    }).join('')+'</ol>';
-  }
-  function mostRecent(latest,coverage,ticket,formula) {
-    if (!latest) return '<div class="ac-empty">未收到已鎖定的每日預設組合。</div>';
-    const review = ticket?.status==='review'||array(ticket?.legs).some(leg=>leg.outcome==='review');
-    const status = review?'review':ticket?.status;
-    const title = '<div class="ac-subhead"><h3>最近鎖定 · '+esc(latest.day)+'</h3>'+
-      (ticket?'<span class="badge'+(review?' ac-review':'')+'">'+esc(pick(stages,status,'狀態未明'))+'</span>':'')+'</div>'+
-      (review?'<p class="ac-hold" role="status">有賽果爭議，整票暫停核算。所有子注和同票單注對照均不計入實績。以下機率及預計淨 ROI 沿用封存時的估算。</p>':'');
-    const stamp = note('香港時間 · 預測完成 '+time(latest.generated)+'，封存確認 '+time(latest.archived_at)+'，正式鎖定 '+time(latest.registered_at)+'。');
-    const flow = coverage?metrics([['總場數',count(coverage.fixtures)],['有報價',count(coverage.priced)],
-      ['可估算',count(coverage.eligible)],['達標',count(coverage.candidates)],['已採用',count(coverage.selected)]],'ac-flow'):'';
-    if (!ticket || array(ticket.legs).length!==Number(formula[0])) {
-      const needed = formula==='2x1'?2:3;
-      const reason = !coverage?'當日沒有這組選法的封存資料。':
-        coverage.capped?.includes(formula)?'預計最高派彩超出上限，未有組票。':
-        coverage.candidates<needed?'只有 '+count(coverage.candidates)+' 場達標，未滿 '+needed+' 場。':
-        '當日未有這個過關方式的完整封存票。';
-      return title+flow+'<div class="ac-empty">'+esc(reason)+'</div>'+stamp;
-    }
-    const done = status==='settled'||status==='void';
-    const amounts = metrics([['模擬本金',money(ticket.stake)],['最高派彩',money(ticket.max_payout)],
-      ['核算派彩',done?money(ticket.payout):'—'],['核算盈虧',done?money(ticket.profit):'—']],'ac-cash');
-    const actual = status==='settled' && finite(ticket.profit) && ticket.stake>0 ?
-      note('本票過關淨 ROI '+pct(ticket.profit/ticket.stake,true)+'，相同選項單注淨 ROI '+pct(ticket.singles_roi,true)+'。'):'';
-    return title+flow+note('已採用場數包括此選法的所有過關方式。以下為 '+formulas[formula]+' 的賽前封存價及核對狀態。')+
-      '<div class="ac-ticket"><div>'+legs(ticket)+'</div><div>'+amounts+
-      probabilities(ticket,'最近鎖定的預測')+'</div></div>'+actual+stamp;
-  }
-
-  function cumulative(all,rule,formula) {
-    if (!all.length) return '';
-    const headers = ['方式','鎖定票數','待核','爭議','已結算','單注淨 ROI','過關淨 ROI','回報差','盈利票率','全失票率'];
-    function reconciled(q) {
-      const values = [q.pending,q.review??0,q.bets,q.void,q.unresolved];
-      return values.every(n=>Number.isInteger(n)&&n>=0)&&values.reduce((a,b)=>a+b,0)===q.selected;
-    }
-    const rows = Object.entries(formulas).map(([k,name])=>{
-      const row = all.find(x=>x.formula===k);
-      if (!row) return '';
-      const n = row.bets>0 && reconciled(row);
-      const values = [count(row.selected),count(row.pending),count(row.review),count(row.bets),n?pct(row.singles_roi,true):'—',
-        n?pct(row.roi,true):'—',n?points(row.delta):'—',n?pct(row.hit):'—',n?pct(row.wipeout):'—'];
-      return '<tr'+(formula===k?' class="outcome"':'')+'><th scope="row">'+name+'</th>'+
-        values.map((v,i)=>'<td data-label="'+headers[i+1]+'"'+(i===2&&row.review>0?' class="ac-review"':'')+'>'+esc(v)+'</td>').join('')+'</tr>';
-    }).join('');
-    const selected = all.find(q=>q.formula===formula);
-    let detail = '';
-    if (selected) {
-      const q = selected;
-      detail = '<h4>'+formulas[formula]+' · 結算明細</h4>'+
-        note('共 '+count(q.days)+' 日，場次不足 '+count(q.insufficient)+' 日，超派彩上限 '+count(q.capped)+
-          ' 日，全票退款 '+count(q.void)+' 票，未能核實 '+count(q.unresolved)+' 票。')+
-        (!reconciled(q)?note('票數未能對上，暫不顯示回報及比率。'):
-          q.bets>0?'<div class="ac-audit">'+metrics([['結算票數',count(q.bets)],['計入子注',count(q.subbets)],
-          ['累計本金',money(q.stake)],['累計盈虧',money(q.profit)]],'ac-cash')+
-          probabilities(q.models,'已結算組合在鎖定時的平均預測',rule)+'</div>'+
-          note('上列預測是同一批已結算模擬票在鎖定時的平均估算。場次間假設獨立，樣本少時實績可大幅波動。'):
-          note('未有完整結算票，暫不計算 ROI。'));
-    }
-    return '<div class="ac-history"><h3>累計核算 · 相同選項單注對照</h3>'+
-      note('每種方式每日最多一票。各行可能重複使用同一場比賽，請勿相加。回報差為過關減相同選項逐場單注的淨 ROI。')+
-      note('盈虧、ROI、盈利及全失票率只計已結算票。待核與爭議分開列出，均不計入分母。'+
-        (all.some(q=>q.review==null)?'舊資料未分列爭議票，以「—」表示。':''))+
-      '<div class="tablewrap ac-table" tabindex="0" role="region" aria-label="累計過關表現"><table><thead><tr>'+
-      headers.map(k=>'<th scope="col">'+k+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+detail+'</div>';
-  }
-
-  function instructions(summary,open) {
-    const unit = money(summary?.unit??200);
-    return '<details id="ac-method"'+(open?' open':'')+'><summary>鎖定及核算方法</summary>'+
-      note('香港時間每日凌晨零時至上午 11 時前，只鎖定首份已確認封存的有效完整批次。賽事由當日中午 12 時起，至翌日中午 12 時前開賽。鎖定後不會按新價格更換。')+
-      note('F1 與 F7 分開。每場最多取一項，每項及整票預計淨回報均須達 '+pct(summary?.threshold??0.05)+'。先按全贏機率，再按預計淨回報排序。雙線達標須兩邊都過門檻，排序時兩項指標各取較低值。兩關取首兩場，三關取首三場。多盤篩選可能高估回報。')+
-      note('每注 '+unit+'，3 串 4 包括三組 2 串 1 及一組 3 串 1。跨場預測假設各場獨立。盈利指派彩高於本金，全失指零派彩。馬會掛牌價未經受注或成交核證。')+
-      note('退款一關按 1 倍，半贏及半輸按分注核算，每個子注派彩四捨五入至一角再相加。末關開賽後七日仍欠賽果會列為未能核實。若任何一關有爭議，整票優先列為爭議。全票退款、待核對、爭議及未能核實均不計入 ROI。')+
-      (summary?.first_registered_at?note('首次封存確認 '+time(summary.first_archived_at)+'，首次正式鎖定 '+time(summary.first_registered_at)+'（香港時間）。'):'')+
-      '</details>';
-  }
-
-  function render(el,state) {
-    const data = state.summary;
-    const latest = data?.latest;
-    const hasRecords = !!latest?.day || data?.days>0;
-    const {version,policy,formula} = state;
-    const belongs = t=>t.version===version && t.policy===policy;
-    const group = array(data?.rows).filter(belongs);
-    const coverage = array(latest?.coverage).find(belongs);
-    const ticket = array(latest?.tickets).find(t=>belongs(t) && t.formula===formula);
-    const stamp = hasRecords?'已鎖定 '+count(data.days)+' 日':'等待首次鎖定';
-    const board = hasRecords ?
-      '<div class="ac-controls">'+choices('version','過關模型組',versions,version)+
-      choices('policy','預設組合選法',policies,policy)+choices('formula','過關方式',formulas,formula)+'</div>'+
-      mostRecent(latest,coverage,ticket,formula)+cumulative(group,policy,formula):
-      note('暫無已鎖定模擬票。香港時間每日零時至上午 11 時前，等候首份有效完整封存，用於當日中午至翌日中午前開賽的場次。');
-    const body = '<div class="ac-report card"><div class="panel-head"><h2>每日預設多場過關 <small>AC1</small></h2>'+
-      '<span class="count">'+stamp+'</span></div>'+
-      '<p class="ac-disclosure">只核算系統預設的賽前模擬票。私人自選由這部裝置獨立核算，不會上傳或納入報告，系統不會下注。</p>'+board;
-    const signature = body+instructions(data,false);
-    if (signature===state.body && el.firstElementChild) return;
-    const focus = el.contains(document.activeElement)?document.activeElement:null;
-    const method = el.querySelector('#ac-method');
-    const prev = el.querySelector('.ac-table')?.scrollLeft || 0;
-    el.innerHTML = body+instructions(data,method?.open)+'</div>';
-    state.body = signature;
-    const table = el.querySelector('.ac-table');
-    if (table) table.scrollLeft=prev;
-    if (focus) {
-      const button = [...el.querySelectorAll('[data-ac]')].find(b=>b.dataset.ac===focus.dataset.ac &&
-        b.dataset.value===focus.dataset.value);
-      (button || (focus.tagName==='SUMMARY'?el.querySelector('summary'):table))?.focus({preventScroll:true});
-    }
-  }
-
-  // Repeated calls preserve the active version, selection rule and formula.
-  function create(el,summary) {
-    if (!el) return;
-    let api = instances.get(el);
-    if (!api) {
-      const state = {version:'F1',policy:'both',formula:'2x1'};
-      function update(input) {
-        state.summary=input?.schema==='AC1'?input:null;
-        render(el,state);
-        el.hidden=false;
-      }
-      function choose(event) {
-        const button=event.target.closest('button[data-ac]');
-        if (!button) return;
-        const {ac,value}=button.dataset;
-        const values=pick({version:versions,policy:policies,formula:formulas},ac,null);
-        if (!values || !Object.hasOwn(values,value)) return;
-        state[ac]=value;
-        render(el,state);
-      }
-      el.addEventListener('click',choose);
-      api={update,destroy() {
-        el.removeEventListener('click',choose);
-        instances.delete(el);
-        state.summary=null;
-        state.body='';
-        el.replaceChildren();
-        el.hidden=true;
-      }};
-      instances.set(el,api);
-    }
-    api.update(summary);
-    return api;
-  }
-  window.PitchAccReview = {create};
-})();
-
-;
 /* HKJC football pre-match cross-fixture all-ups.
  * No clock, account, network, state or DOM access. Pass the quote check time.
  */
@@ -1399,6 +1171,145 @@
   }
 
   return Object.freeze({sides,supports,validBook,validProbabilities,limits,evaluate,settle,compare});
+});
+
+;
+/* Sensitivity of a single pre-match system ticket to cross-fixture dependence.
+ * Only the all-legs-win intersection has Frechet bounds. The two 10% mixtures
+ * are scenarios for this ticket, without any qualification or ranking logic.
+ */
+;(function (root, init) {
+  'use strict';
+  if (typeof module === 'object' && module.exports) module.exports = init(()=>require('./football-accumulator.js'));
+  else root.PitchCoupling = init(()=>root.PitchAccumulator);
+})(typeof window === 'object' ? window : globalThis, function (resolve) {
+  'use strict';
+
+  const weight=.1;
+  const grades=['win','half_win','push','half_loss','loss'];
+  const metrics=['fullWin','profit','wipeout','roi'];
+  const sum=xs=>xs.reduce((a,b)=>a+b,0);
+  const key=l=>JSON.stringify([String(l.front_id||''),Date.parse(l.kickoff),String(l.id).trim()]);
+
+  // Only called for a line that the independent evaluator already validated.
+  // Use its normalisation, including its order of addition for AGS.
+  function vector(leg,line) {
+    const x=leg[line];
+    if (leg.market==='AGS') {
+      const z=x.win+x.loss+x.refund;
+      return [x.win/z,0,x.refund/z,0,x.loss/z];
+    }
+    const g=x?.grades??x;
+    if (typeof g==='object' && (Object.hasOwn(g,'win') || x?.grades!==undefined)) {
+      const row=grades.map(k=>g[k]), z=sum(row);
+      return row.map(p=>p/z);
+    }
+    const p=x?.p??x;
+    return [p,0,0,0,1-p];
+  }
+
+  // Half-open arcs with one wrap at most. For alignment, wins start at zero.
+  // Otherwise non-wins concatenate around the circle in fixture identity
+  // order. The uncovered mass is max(0,1-sum(1-p_i)). Split every non-win
+  // arc in the same grade order, without changing any marginal probability.
+  function common(rows,staggered,settle,stake,target) {
+    let cursor=0;
+    const cuts=new Set([0,1]);
+    const axes=rows.map(v=>{
+      const start=staggered?cursor:v[0], end=staggered?start+(1-v[0]):1;
+      cursor=v[0]===0?start:end>=1?end-1:end;
+      const parts=[];
+      function add(a,b,index) {
+        if (b>a) {
+          cuts.add(a);
+          cuts.add(b);
+          parts.push({a,b,index});
+        }
+      }
+      let a=start;
+      let last=v.length-1;
+      while (last>0 && !v[last]) --last;
+      for (let i=1;i<=last;i++) if (v[i]>0) {
+        const b=i===last?end:Math.min(end,a+v[i]);
+        add(a,Math.min(b,1),i);
+        if (b>1) add(Math.max(0,a-1),b-1,i);
+        a=b;
+      }
+      return x=>parts.find(p=>p.a<=x && x<p.b)?.index ?? (v[0]===0?last:0);
+    });
+
+    // A single settlement per distinct joint state suffices even for a
+    // system of overlapping sub-bets. Never multiply leg prices here.
+    const out={fullWin:0,profit:0,wipeout:0,roi:0};
+    const points=[...cuts].sort((a,b)=>a-b);
+    const seen=rows.map(()=>grades.map(()=>0));
+    for (let i=1;i<points.length;i++) {
+      const x=points[i-1], mass=points[i]-x;
+      const codes=axes.map(at=>at(x));
+      codes.forEach((code,j)=>{seen[j][code]+=mass;});
+      const payout=settle(codes);
+      if (payout===null) return null;
+      if (codes.every(c=>c===0)) out.fullWin+=mass;
+      if (payout>stake) out.profit+=mass;
+      if (payout===0) out.wipeout+=mass;
+      out.roi+=mass*((payout-stake)/stake);
+    }
+    if (Math.abs(out.fullWin-target)>1e-12 ||
+        rows.some((v,j)=>v.some((p,k)=>Math.abs(seen[j][k]-p)>1e-12))) return null;
+    out.fullWin=target;
+    return out;
+  }
+
+  function study(legs,result,line,settle) {
+    const base=result[line];
+    if (!base || !metrics.every(k=>Number.isFinite(base[k]))) return null;
+    const rows=legs.map(l=>vector(l,line));
+    // Start from the least likely win to avoid cancelling a tiny probability
+    // against one when the remaining legs win with certainty.
+    const wins=rows.map(v=>v[0]), upper=Math.min(...wins);
+    const least=wins.indexOf(upper);
+    const lower=Math.max(0,upper-sum(wins.map((p,i)=>i===least?0:1-p)));
+    const independent=Object.fromEntries(metrics.map(k=>[k,base[k]]));
+    const mix=other=>Object.fromEntries(metrics.map(k=>{
+      const x=(1-weight)*base[k]+weight*other[k];
+      return [k,k==='roi'?x:Math.min(1,Math.max(0,x))];
+    }));
+    const a=common(rows,false,settle,result.stake,upper);
+    const s=a && common(rows,true,settle,result.stake,lower);
+    return s?{lower,upper,independent,aligned:mix(a),staggered:mix(s)}:null;
+  }
+
+  function evaluate(legs,options) {
+    const engine=resolve();
+    if (!engine?.evaluate) return {ok:false,error:'engine',message:'多場試算暫不可用。',odds:null,sport:null,coupling:null};
+    const result={...engine.evaluate(legs,options),coupling:null};
+    if (!result.ok || !engine.settle || !(options.now<result.expiresAt) ||
+        legs.some(l=>l.verified===false || l.stale || l.expired || l.suspended || l.withdrawn ||
+          l.pending || l.review || ['pending','review','expired','suspended','withdrawn'].includes(l.status))) return result;
+    const ordered=legs.slice().sort((a,b)=>{
+      const x=key(a), y=key(b);
+      return x<y?-1:x>y?1:0;
+    });
+    const cache=new Map();
+    function settle(codes) {
+      const k=codes.join('');
+      if (!cache.has(k)) {
+        const states=codes.map((c,i)=>c===2 && ordered[i].market==='AGS'?'refund':grades[c]);
+        let r;
+        try {r=engine.settle(ordered,states,options);}
+        catch {r=null;} // Do not replace the independently evaluated ticket on a settlement failure.
+        cache.set(k,r?.ok && (r.status==='settled' || r.status==='void') &&
+          r.stake===result.stake && Number.isFinite(r.payout) && r.payout>=0 ? r.payout : null);
+      }
+      return cache.get(k);
+    }
+    const odds=study(ordered,result,'odds',settle);
+    const sport=study(ordered,result,'sport',settle);
+    if (odds || sport) result.coupling={weight,odds,sport};
+    return result;
+  }
+
+  return Object.freeze({evaluate});
 });
 
 ;
@@ -1812,7 +1723,8 @@
       const formulas=ready?limits.formulas:[];
       const single=groups.length+'x1';
       if (!formula) formula=single;
-      const result=ready?engine.evaluate(legs,{stake:amount(),formula,now:current.now}):null;
+      const evaluator=engine===global.PitchAccumulator&&global.PitchCoupling?.evaluate?global.PitchCoupling:engine;
+      const result=ready?evaluator.evaluate(legs,{stake:amount(),formula,now:current.now}):null;
       return {ready,legs,limits,formulas,result,single};
     }
 
@@ -1944,6 +1856,26 @@
         (list?'<h4>相同選項 · 其他公式</h4><p>每注同為 '+money(test.unit)+'，總額隨注數改變。切換前請核對模擬金額。各公式按同一組賽果計算所有子注。</p>'+list:'')+
         '<p>沿用場次獨立假設，未驗證獲利。未套用角球校準，缺資料的線留空。情景數值不會寫入你的模擬票。</p></section>';
     }
+    function dependenceView(result) {
+      const x=result.coupling;
+      if(!x||x.weight!==.1||!x.odds&&!x.sport)return '';
+      const row=(label,render)=>'<div class="pb-result-row"><span>'+label+'</span>'+
+        ['odds','sport'].map(line=>'<b class="pb-'+line+'">'+(x[line]?render(x[line]):'—')+'</b>').join('')+'</div>';
+      const sign=['odds','sport'].some(k=>x[k]&&x[k].independent.roi>0&&
+        Math.min(x[k].aligned.roi,x[k].staggered.roi)<=0);
+      return (sign?'<p class="pb-caution">跨場關係改變時，有估算會由賺轉蝕。建議觀望。</p>':'')+
+        '<details class="pb-dependence"><summary>跨場相關性與全贏範圍</summary>'+
+        '<p>每場的勝負、半贏半輸和走盤機率保持不變。以下是整張票每一腳都全贏的機率範圍，並非回報範圍。</p>'+
+        '<div class="pb-result-row pb-label"><span>每腳全贏</span><b>有賠率</b><b>無賠率</b></div>'+
+        row('可能下限',v=>pct(v.lower))+row('場次獨立',v=>pct(v.independent.fullWin))+row('可能上限',v=>pct(v.upper))+
+        '<h4>如果賽果有關連</h4>'+
+        '<p>保留 90% 獨立情景，其餘 10% 讓各場的全贏盡量同時出現，或盡量錯開。10% 是假設比例，未從往績估計。</p>'+
+        [['aligned','全贏較集中'],['staggered','全贏較分散']].map(([key,label])=>
+          '<div class="pb-result-row pb-label"><span>'+label+'</span><b>有賠率</b><b>無賠率</b></div>'+
+          row('每腳全贏',v=>pct(v[key].fullWin))+row('淨贏機率',v=>pct(v[key].profit))+
+          row('本金全失',v=>pct(v[key].wipeout))+row('預計 ROI',v=>pct(v[key].roi,true))).join('')+
+        '<p>按目前公式逐注核算。複式票可在未全中時仍有淨利。假設情景不改動原估算、配搭排名或模擬票。</p></details>';
+    }
     function summary(groups,prepared) {
       const {ready,result,limits,legs}=prepared||results(groups);
       if (!ready) {
@@ -1977,7 +1909,7 @@
         pair('預計派彩',x=>money(x.expectedPayout))+'</details>'+
         (comparison?'<p class="pb-fine">原模型　'+esc(lower+advice)+'</p>'+calibrationView(comparison):
           '<p class="'+(ok?'pb-good':'pb-caution')+'">'+esc(lower+advice)+'</p>')+
-        compareView(legs,result)+historyNote(config.systems,legs,result.formula);
+        dependenceView(result)+compareView(legs,result)+historyNote(config.systems,legs,result.formula);
     }
     function slip() {
       const groups=current.selected;
@@ -2016,7 +1948,7 @@
       const focused=root.ownerDocument?.activeElement;
       const saved=focused && root.contains(focused)?[focused.dataset.pb,focused.dataset.side,
         focused.dataset.match,focused.selectionStart,focused.selectionEnd]:null;
-      const scroll=query('.pb-lines')?.scrollTop||0;
+      const scroll=query('.pb-lines')?.scrollTop||0,wasOpen=query('.pb-dependence')?.open;
       current=lookup(clock());
       const games=current.games.filter(g=>g.search.includes(norm(filter)));
       const oldActive=active,oldMarket=market;
@@ -2033,6 +1965,7 @@
         '不包含 F19 或球員入球。不同盤口的估計誤差會累積，逐場篩選亦有偏差。配搭只供比較，並非所有組合中的最優解。'+
         '報價會過期，馬會實際可售組合及限制以官方為準。</details></div>';
       const lines=query('.pb-lines');
+      if (wasOpen&&query('.pb-dependence')) query('.pb-dependence').open=true;
       if (lines && oldActive===active && oldMarket===market) lines.scrollTop=scroll;
       if (saved?.[0]) {
         const match=[...root.querySelectorAll('[data-pb]')].find(el=>el.dataset.pb===saved[0]&&

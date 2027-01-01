@@ -570,6 +570,8 @@
     window.PitchPaths?.mount($('paths-study'),updated?.f47);
     window.PitchReplayStudy?.minutes($('minutes-study'),updated?.f48);
     window.PitchReplayStudy?.cross($('cross-study'),updated?.f50);
+    window.PitchReplayStudy?.monthly?.($('monthly-study'),updated?.f52);
+    window.PitchReplayStudy?.selection?.($('selection-study'),updated?.f53);
     window.PitchReplayStudy?.shape?.($('shape-study'),updated?.f51);
     window.PitchTail?.mount($('tail-study'),updated?.f45);
     window.PitchStudies?.mount($('football-studies'),updated||{});
@@ -1596,6 +1598,10 @@
       switchBoard('match');renderList();renderMatch();
       $('detail').scrollIntoView({block:'start'});
     }
+    const history=data.forward?.sg_before;
+    window.PitchSgBefore?.mount($('sg-before'),!history||combined?history:{
+      ...history,events:history.events.filter(event=>event.views?.some(v=>versionGroup(v.version.split('-').at(-1))===target))
+    });
     const same=window.PitchSameGame.create(matches,openFromMarket,saved?.same,
       (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target),
       data.forward?.sg_history,{
