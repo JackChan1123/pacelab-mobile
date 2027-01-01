@@ -398,6 +398,9 @@
       lines,lineLabels,leagueName,marketName,teamName,hkTime,restore});
     const gaps = window.PitchPriceAudit({$,data,isExtra,esc,pct,count,signed,finite,number,option,table,row,dash,
       teamName,hkTime,stale,blockedLine,saved});
+    const diagnostics=data.forward?.risk;
+    const risk=window.PitchForwardRisk?.($('forward-risk'),diagnostics&&{...diagnostics,
+      groups:(diagnostics.groups||[]).filter(r=>combined||versionGroup(r.version)===target)},saved?.risk);
     let blocked = false, freshness = '';
     function checkQuotes() {
       if (Date.now()>=nextKickoff) { reload(); return; }
@@ -1046,7 +1049,11 @@
     const same=window.PitchSameGame.create(matches,openFromMarket,saved?.same,
       (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target));
     const scorers=window.PitchScorers({root:$('scorers'),matches,pending,stale,hkTime,teamName,
-      forward:combined||target==='main'?data.forward?.ags||[]:[],open:openFromMarket},saved?.scorers);
+      forward:combined||target==='main'?data.forward?.ags||[]:[],open:openFromMarket,
+      addPlayer:builder?.addPlayer?(id,o,v)=>{
+        if (!builder.addPlayer(id,o,v)) return false;
+        switchBoard('multi',true);return true;
+      }:null},saved?.scorers);
     function switchBoard(mode,scroll=false,initial=false) {
       boardMode=$('offers').hidden?'match':mode;
       const match=boardMode==='match';
@@ -1350,7 +1357,7 @@
       const controls = Object.fromEntries([...document.querySelectorAll('#study select')].map(el=>[el.id,el.value]));
       if (!controls['live-version']) controls['live-version']=liveId;
       return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,
-        same:same.state(),scorers:scorers.save(),controls,sortBy,search:$('search').value};
+        same:same.state(),scorers:scorers.save(),risk:risk?.save(),controls,sortBy,search:$('search').value};
     }
     return {state,checkQuotes};
   }
