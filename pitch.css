@@ -575,6 +575,96 @@ footer a{color:var(--blue-deep)}
  #joint h3{font-size:13px}
  #joint-metrics tbody th{min-width:125px;max-width:135px}
 }
+/* The live table is paired by ticket. Both lines use one displayed quote. */
+#offers{display:flex;align-items:center;gap:12px;margin-bottom:14px;scroll-margin-top:12px}
+#live-glance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px auto;max-width:750px}
+#live-glance div{display:flex;align-items:center;justify-content:center;gap:6px 11px;flex-wrap:wrap;padding:8px 10px;background:#ffffff15;border-radius:8px;font-size:12px;overflow-wrap:anywhere}
+#live-glance b{font-size:15px;color:white}
+#offer-switch{background:var(--card);border:1px solid var(--edge);min-width:0}
+#offer-switch button{height:34px;padding-inline:18px;font-size:14px;color:var(--body)}
+#offer-switch button{transition:none}
+#offer-switch [aria-pressed=true]{background:var(--blue);color:var(--card)}
+#nearest,#nearest-match{color:var(--blue-deep);font-weight:600}
+#nearest:disabled{color:var(--soft);cursor:default}
+#nearest-match{font-size:12px}
+#competition{margin-bottom:11px;gap:6px 16px}
+#competition-note{flex-basis:auto}
+#study.board-open :is(#matches,#directions,#joint,#dependency){display:none}
+#live-board .panel-head{padding:14px var(--pad) 8px;flex-wrap:wrap}
+#live-board .actions{flex-wrap:wrap}
+#board-scope{max-width:260px}
+#board-summary{margin:4px var(--pad) 14px;color:var(--muted);font-size:13px;line-height:1.6}
+#board-pages{display:flex;align-items:center;justify-content:center;gap:15px;margin-top:12px}
+#board-pages button:disabled{color:var(--soft);cursor:default}
+#board-page{font-variant-numeric:tabular-nums}
+#picker{flex-wrap:wrap}
+#all-lines{font-size:13px}
+#breakdown .prior{margin:0 var(--pad) 16px}
+#breakdown .duo small{line-height:1.65}
+#breakdown .duo .guidance{margin-top:5px;font-weight:580;color:var(--ink)}
+#breakdown .tabs{flex-wrap:wrap}
+.ticket-grid{margin-top:4px}
+.ticket-grid th div span{color:var(--muted);margin-left:5px;font-size:12px}
+.ticket-grid .ticket-value{display:block;line-height:1.8}
+.ticket-grid tbody :is(td,th){padding:9px 10px;font-size:13px}
+.ticket-grid tbody th:first-child{white-space:normal;min-width:135px;padding-left:var(--pad)}
+.ticket-grid tbody td:last-child{padding-right:var(--pad);font-size:12px;color:var(--muted)}
+.ticket-grid tbody td:nth-child(5){font-weight:620}
+.ticket-grid tbody th .text{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.ticket-grid small{display:block;margin:2px 0;color:var(--muted);font-size:12px}
+#board-rows .ticket-grid tbody th{max-width:310px}
+.review-flag{background:color-mix(in srgb,var(--gold) 11%,var(--card));padding:9px 13px;color:var(--ink);font-weight:600;margin-bottom:9px;border-left:3px solid var(--gold)}
+@media(max-width:840px), (min-width:971px) and (max-width:1080px) {
+ .ticket-grid :is(table,tbody){display:block}
+ .ticket-grid thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .ticket-grid tbody tr{display:grid;grid-template-columns:1fr .88fr .88fr 1.1fr 1.1fr;gap:5px 2px;border-top:1px solid var(--line);padding:11px var(--pad)}
+ .ticket-grid tbody tr :is(td,th:first-child){border:0;padding:0;min-width:0;max-width:none;height:auto;font-size:13px;text-align:right;white-space:normal;overflow-wrap:anywhere}
+ .ticket-grid tbody td:nth-child(2){text-align:left}
+ .ticket-grid tbody tr th:first-child,#board-rows .ticket-grid tbody th{grid-column:1/-1;text-align:left;max-width:none;font-size:14px;position:static}
+ .ticket-grid tbody td:not(:last-child):before{display:block;font-size:11px;line-height:1.65;color:var(--muted);font-weight:500}
+ .ticket-grid td:nth-child(2):before{content:"模型"}
+ .ticket-grid td:nth-child(3):before{content:"機率"}
+ .ticket-grid td:nth-child(4):before{content:"公平價"}
+ .ticket-grid td:nth-child(5):before{content:"預計 ROI"}
+ .ticket-grid td:nth-child(6):before{content:"每 $10"}
+ .ticket-grid tbody tr td:last-child{grid-column:1/-1;display:flex;gap:4px 12px;flex-wrap:wrap;padding:3px 0 0;border-top:1px dotted var(--edge);text-align:left;font-size:11.5px}
+ .ticket-grid td:last-child span:first-child:before{content:"有賠率 · ";color:var(--odds)}
+ .ticket-grid td:last-child span:last-child:before{content:"無賠率 · ";color:var(--sport)}
+}
+@media(max-width:720px) {
+ #offer-switch{flex:1}
+ #offer-switch button{flex:1;padding:0 6px;font-size:13px}
+ #live-board .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ #live-board select{max-width:none;min-width:0;width:100%}
+ #board-scope:has(+select+select[hidden]){grid-column:1/-1}
+ #board-summary{font-size:12px}
+ #competition-note{font-size:11.5px}
+ #picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+ #shortcuts{grid-column:1/-1;flex-wrap:nowrap;overflow:auto;padding-bottom:4px}
+ #market{max-width:100%;width:100%}
+ #all-lines{font-size:12px}
+}
+@media(max-width:560px){
+ #competition-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #competition-tabs button{display:block;padding:2px;min-height:42px;font-size:12px}
+ #competition-tabs button span{display:none}
+ #competition #competition-note{display:none}
+ #offers{gap:7px;margin-bottom:10px}
+ #offer-switch button,#nearest{font-size:12px;padding-inline:4px}
+ #nearest{height:40px;padding-inline:9px}
+ #breakdown .duo .guidance{font-size:11.5px}
+}
+@media(max-width:970px) {
+ #live-glance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px auto;max-width:450px}
+ #live-glance div{display:block;font-size:11.5px;padding:7px 2px}
+ #live-glance b{display:block;font-size:15px;color:white;margin-block:2px}
+}
+@media(max-width:360px){
+ .ticket-grid tbody tr td{font-size:11.5px}
+ .ticket-grid tbody tr td:last-child{font-size:10.5px;gap:5px}
+ .ticket-grid tbody tr{padding-inline:10px}
+ #offer-switch button,#nearest{font-size:11.5px}
+}
 
 /* Host provides the brand, sport switch, refresh and lock controls. */
 .topbar{display:flex;align-items:center;gap:12px;height:52px}

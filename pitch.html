@@ -8,19 +8,19 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=8">
-  <link rel="stylesheet" href="./pitch.css?v=8">
-  <script defer src="./pitch-panels.js?v=8"></script>
-  <script defer src="./pitch-gaps.js?v=8"></script>
-  <script defer src="./pitch-ui.js?v=8"></script>
-  <script defer src="./pitch-bridge.js?v=8"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=9">
+  <link rel="stylesheet" href="./pitch.css?v=9">
+  <script defer src="./pitch-panels.js?v=9"></script>
+  <script defer src="./pitch-gaps.js?v=9"></script>
+  <script defer src="./pitch-ui.js?v=9"></script>
+  <script defer src="./pitch-bridge.js?v=9"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
     
     <nav aria-label="足球研究">
-      <a href="#matches" aria-current="page"><i data-icon="pitch"></i>逐場分析</a>
-      <a href="#ideas"><i data-icon="list"></i>試算候選</a>
+      <a href="#matches" aria-current="page"><i data-icon="pitch"></i>即時預測</a>
+      <a href="#offers"><i data-icon="list"></i>跨場首選</a>
       <a href="#forward"><i data-icon="clock"></i>前瞻核算</a>
       <a href="#research"><i data-icon="chart"></i>模型回測</a>
       <a href="#method"><i data-icon="book"></i>資料與方法</a>
@@ -33,7 +33,7 @@
   </div></header>
   <main class="wrap">
     <div class="intro">
-      <div><h1>足球雙線研究</h1><p class="meta" id="description"></p></div>
+      <div><h1>足球即時預測</h1><p class="meta" id="description"></p></div>
       <div id="freshness">
         <button id="sync-status" type="button" aria-expanded="false" aria-controls="sync-detail">檢查加密快照</button>
         <span id="generated"></span>
@@ -46,15 +46,45 @@
       <div class="seg" id="competition-tabs" role="group" aria-label="聯賽群組">
         <button data-competition="all" aria-pressed="true">全部賽事 <small id="all-games"></small></button>
         <button data-competition="main" aria-pressed="false">五大聯賽 <small id="main-games"></small></button>
-        <button data-competition="extended" aria-pressed="false">擴充聯賽 · F7 <small id="extended-games"></small></button>
-        <button data-competition="other" aria-pressed="false">其他 · F19 <small id="other-games"></small></button>
+        <button data-competition="extended" aria-pressed="false">擴充聯賽<span> · F7</span> <small id="extended-games"></small></button>
+        <button data-competition="other" aria-pressed="false">其他賽事<span> · F19</span> <small id="other-games"></small></button>
       </div>
-      <button class="outline" type="button" id="nearest">最近開賽</button>
       <p id="competition-note" hidden></p>
     </div>
     <p id="loading" role="status">等待已解鎖的研究資料…</p>
     <noscript>請啟用 JavaScript 以瀏覽足球儀表板。</noscript>
     <div id="study" hidden>
+      <div id="offers" hidden>
+        <div class="seg" id="offer-switch" role="group" aria-label="即時預測範圍">
+          <button data-offer="match" aria-pressed="true">逐場預測</button>
+          <button data-offer="best" aria-pressed="false">跨場首選</button>
+          <button data-offer="all" aria-pressed="false">全部盤口</button>
+        </div>
+        <button class="outline" type="button" id="nearest">最近開賽</button>
+      </div>
+      <section id="live-board" class="card" aria-label="馬會賽前盤口比較" hidden>
+        <div class="panel-head"><h2 id="board-heading">跨場首選</h2>
+          <div class="actions">
+            <select id="board-scope" aria-label="試算賽事"></select>
+            <select id="board-pool" aria-label="按投注類別篩選"></select>
+            <select id="board-line" aria-label="選擇盤線"></select>
+            <select id="board-rule" aria-label="候選條件">
+              <option value="either">任一線達標</option><option value="both">兩線同選</option>
+              <option value="odds">有賠率線</option><option value="sport">無賠率線</option>
+            </select>
+            <select id="board-coverage" aria-label="盤口報價範圍">
+              <option value="quoted">有馬會實價</option><option value="any">包括無報價</option>
+              <option value="missing">缺少預測</option><option value="unpriced">沒有有效報價</option>
+            </select>
+          </div>
+        </div>
+        <p id="board-summary" role="status"></p>
+        <div id="board-rows"></div>
+        <div id="board-pages" hidden>
+          <button class="outline" id="board-prev">上一頁</button><span id="board-page"></span><button class="outline" id="board-next">下一頁</button>
+        </div>
+        <p class="table-note" id="board-note"></p>
+      </section>
       <div id="matches">
         <aside class="card" aria-label="選擇賽事">
           <div class="panel-head"><h2>賽事 <small id="count"></small></h2><select id="league" aria-label="篩選聯賽"></select></div>
@@ -83,6 +113,7 @@
             </svg>
             <p id="match-date"></p>
             <h2 id="teams"></h2>
+            <div id="live-glance" hidden></div>
             <p id="origin"></p>
           </div>
           <div id="match-tools">
@@ -126,6 +157,7 @@
           <div id="picker" aria-label="選擇玩法">
             <div id="shortcuts"></div>
             <select id="market" aria-label="全部玩法"></select>
+            <button id="all-lines" type="button" class="text" hidden>本場全部盤口 ↗</button>
           </div>
           <div id="breakdown" class="card" aria-live="polite"></div>
         </section>

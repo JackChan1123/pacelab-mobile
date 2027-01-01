@@ -44,9 +44,12 @@
     models:{odds:'有賠率 · 馬會去水基準',sport:'無賠率 · 球隊往績試驗'}};
   const isImpact=id=>id==='F11'||id==='F11-XI';
   const mainScoreMarkets=new Set(['HAD','HDC','HHA','CRS','HIL','HLH','HLA','TTG','OOE','BTTS']);
+  const scoreOnly=(id,k)=>id==='F17'||(id==='F20'&&!['CHL:10.5','FOUL:24.5'].includes(k));
+  const exploratory=id=>id==='F20';
+  const postTitle='聯賽攻守後驗與和局傾向';
   function limitedMarkets(id) {
     if (['F8','F16'].includes(id)) return ['HAD','FHA','HFT','HIL:2.5','CHL:10.5','FOUL:24.5'];
-    return ['F9','F11','F11-XI','F12','F13','F14','F18','F19'].includes(id)?['HAD']:null;
+    return ['F9','F11','F11-XI','F12','F13','F14','F18'].includes(id)?['HAD']:null;
   }
   function impactWeight(v,line,key) {
     const value=v?.adjustment?.[line]?.[key]?.weight;
@@ -78,8 +81,10 @@
       $(key+'-games').textContent=list.filter(pending).length+' 場';
     }
     $('nearest').disabled=!upcoming.length;
+    $('offers').hidden=!upcoming.length&&$('competition').hidden;
     $('nearest').onclick=()=>{
       reload(source,study,'all',{reset:true});
+      if (location.hash!=='#matches') location.hash='matches';
       $('matches').scrollIntoView({block:'start'});
     };
     $('competition-tabs').onclick=e=>{
@@ -100,7 +105,7 @@
     const offsets = [...document.querySelectorAll('#study .tablewrap,#fixtures,#shortcuts')].map(el=>[el.id||el.className,el.scrollLeft,el.scrollTop]);
     const belongs=id=>combined||versionGroup(id)===target;
     const versions=(updated?.versions||[]).filter(v=>belongs(v.id));
-    const subset=isExtra?{versions}:{...updated,versions};
+    const subset=isExtra?{versions,external_roi:updated?.external_roi}:{...updated,versions};
     const ledger=raw.forward, byVersion=g=>belongs(g.version);
     const groups=ledger?.groups?.filter(byVersion);
     const movement=ledger?.movement?{...ledger.movement,groups:(ledger.movement.groups||[]).filter(byVersion)}:null;
@@ -111,7 +116,8 @@
     const selected=lists[target];
     selected.sort((a,b)=>phase(a)-phase(b) || (live(a)?1:-1)*(when(a)-when(b)) ||
       String(a.front_id||a.id).localeCompare(String(b.front_id||b.id),'en',{numeric:true}));
-    controller=mount({...raw,matches:selected,forward},subset,state,isExtra,!$('competition').hidden,target);
+    const nextKickoff=Math.min(...upcoming.map(m=>Date.parse(m.kickoff)).filter(Number.isFinite));
+    controller=mount({...raw,matches:selected,forward},subset,state,isExtra,!$('competition').hidden,target,nextKickoff);
     division=target;
     const added = versions.filter(v=>v.metrics?.length && !study?.versions?.some(old=>old.id===v.id && old.metrics?.length));
     const extendedReports=versions.filter(v=>v.next?.metrics?.length && !study?.versions?.some(old=>old.id===v.id && old.next?.metrics?.length));
@@ -119,7 +125,9 @@
     if (state && (added.length||extendedReports.length)) {
       const note = $('release-note');
       const editions=items=>items.map(v=>v.id).join('、');
-      note.textContent = [added.length?'新增研究 '+editions(added):'',extendedReports.length?'新增季中外推 '+editions(extendedReports):'']
+      const fresh=extendedReports.filter(v=>!exploratory(v.id)),review=extendedReports.filter(v=>exploratory(v.id));
+      note.textContent = [added.length?'新增研究 '+editions(added):'',fresh.length?'新增季中外推 '+editions(fresh):'',
+        review.length?'新增解封後探索 '+editions(review):'']
         .filter(Boolean).join(' · ')+'，查看回測 ↓';
       note.hidden = false;
       note.onclick = ()=>{
@@ -156,7 +164,7 @@
     $('loading').textContent = '請從 PaceLab 解鎖後選擇足球。';
   }
 
-  function mount(data, research, saved, isExtra, divided, target) {
+  function mount(data, research, saved, isExtra, divided, target, nextKickoff) {
     const combined=target==='all',isOther=target==='other';
     const first=byGroup[target]||'F1';
     const allVersions = new Map([[first,isOther?trial:isExtra?{id:first,title:'擴充聯賽'}:
@@ -170,7 +178,9 @@
     const testId = saved?.controls['test-version'] || (combined&&data.matches.length?editionOf(data.matches[0]):null) ||
       [...allVersions.values()].filter(v=>v.metrics?.length).at(-1)?.id || first;
     for (const id of [liveId,testId]) if (!allVersions.has(id)) allVersions.set(id,{id,title:'暫缺'});
+    if (allVersions.has('F20')) allVersions.get('F20').title ||= postTitle;
     const nextWindow = saved?.controls['test-window']==='next';
+    const postReview=nextWindow&&exploratory(testId);
     const studyBlock = version => nextWindow ? version.next || {} : version;
     const test = studyBlock(allVersions.get(testId));
     let fixtureVersion = allVersions.get(liveId);
@@ -277,12 +287,13 @@
       const el = $(id), value = saved?.controls?.[id];
       if (value!=null && [...el.options].some(o=>o.value===value)) el.value=value;
     };
-    $('test-version').innerHTML = values([...allVersions.keys()],id=>[id,allVersions.get(id).title,
+    $('test-version').innerHTML = values([...allVersions.keys()],id=>[id,nextWindow&&exploratory(id)?'解封後探索':'',allVersions.get(id).title,
       !studyBlock(allVersions.get(id)).metrics?.length ? '未有成績' : ''].filter(Boolean).join(' · '));
     $('test-version').value = testId;
     $('live-version').innerHTML=values([...allVersions.keys()],k=>k);
     $('live-version').value=liveId;
     $('sample-control').hidden=!nextWindow && ![...allVersions.values()].some(v=>v.next);
+    $('test-window').querySelector('option[value="next"]').textContent=exploratory(testId)?'解封後探索':'季中外推';
     $('test-window').value=nextWindow?'next':'base';
     $('test-window').onchange = $('test-version').onchange = ()=>reload();
     $('live-version').onchange=()=>combined?reload(source,study,groupOf(matches[active]),
@@ -315,13 +326,14 @@
     const xg=testId==='F17'&&test.metrics?.length&&!test.description?.includes('Understat')?
       '歷史預期入球（xG）由 Understat 提供，經 xGTables 配對。只作訓練時的輔助目標。推算時不讀取該場賽後 xG。':'';
     $('version-info').innerHTML = [test.description,test.note,basis,shared,xg,...shrinkage(test,testId)].filter(v=>v&&(testId!=='F1'||nextWindow)).map(v=>`<p>${esc(v)}</p>`).join('');
+    if (postReview) $('version-info').insertAdjacentHTML('afterbegin','<p class="review-flag">2026/27 · 解封後探索　設計 F20 前已檢視這段賽果，無法當作獨立盲測。</p>');
     const date = new Date(data.generated);
     $('generated').textContent = isNaN(date) ? '' : '足球快照　'+date.toLocaleString('sv-SE',{timeZone:'Asia/Hong_Kong',dateStyle:'short',timeStyle:'short'})+' HKT';
     const preGames=matches.filter(live).length;
     const observed=unique(matches.filter(live).map(m=>leagueName(m.league)));
     const supported=Object.values(fixtureVersion.competitions||{});
     $('competition-note').hidden=!isExtra&&!combined;
-    $('competition-note').textContent=combined?'按香港開賽時間排列，五大聯賽用 F1，擴充聯賽用 F7，其他賽事用 F19。選聯賽群組可查看相應歷史與研究。':
+    $('competition-note').textContent=combined?'五大聯賽 F1 · 擴充聯賽 F7 · 其他賽事 F19。按最近開賽排列，選組別可切換模型與回測。':
       isOther?trial.description:isExtra ? (observed.length?'本次馬會快照涵蓋 '+observed.join('、')+'。':'本次尚未有可配對的馬會快照。')+
       (supported.length?'海外研究涵蓋 '+count(supported.length)+' 個聯賽。':'')+'只有能核對聯賽及球隊的馬會賽事才提供賽前預測。':'';
     $('description').textContent = combined?'馬會未開賽 '+count(preGames)+' 場 · 全部受注賽事 · 香港時間':
@@ -337,10 +349,11 @@
     $('study').hidden = false;
 
     let active = Math.max(0,matches.findIndex(m=>m.id===saved?.match)), market = saved?.market||'HAD', showResult = false, showAll = false, pricesView = saved?.pricesView||false, phase = saved?.phase||'all';
+    let ticketView=saved?.ticketView??true, boardMode=saved?.boardMode||'match', boardPage=saved?.boardPage||0;
     const searchKey = s => s.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f\s]/g,'');
     const teamName = (m,side) => m[side+'_ch'] || m[side];
     let limited=limitedMarkets(liveId);
-    const supportedMarket=k=>liveId==='F17'?mainScoreMarkets.has(k.split(':')[0]):!limited||limited.includes(k);
+    const supportedMarket=k=>scoreOnly(liveId,k)?mainScoreMarkets.has(k.split(':')[0]):!limited||limited.includes(k);
     const hkTime = stamp => new Date(stamp).toLocaleString('sv-SE',{timeZone:'Asia/Hong_Kong',dateStyle:'short',timeStyle:'short'});
     const searchIndex = matches.map(m => searchKey([m.home,m.away,m.home_ch,m.away_ch,m.front_id,m.league,leagueName(m.league),m.date,
       m.tournament_ch,finite(Date.parse(m.kickoff))?hkTime(m.kickoff):'',editionOf(m)].join(' ')));
@@ -358,7 +371,7 @@
       teamName,hkTime,stale,blockedLine,saved});
     let blocked = false, freshness = '';
     function checkQuotes() {
-      if (combined && matches.some(m=>!pending(m))) { reload(); return; }
+      if (Date.now()>=nextKickoff) { reload(); return; }
       gaps.refresh();
       if (data.matches.some((m,i)=>eligibility[i]!==ready(m,liveId) || disabled[i]!==inputState(m) ||
           minutesValidity[i]!==staleMinutes(m))) {
@@ -375,6 +388,7 @@
           span.textContent = matchStatus(m);
         }
         renderShortlist();
+        if (boardMode!=='match') drawBoard();
       }
     }
     $('league').innerHTML = option('','全部聯賽') + values(unique(matches.map(m=>m.league)).sort((a,b)=>leagueName(a).localeCompare(leagueName(b),'zh-HK')),leagueName);
@@ -455,10 +469,12 @@
       panels.renderDirections(m,liveId);
       panels.renderDistribution(m,liveId);
       const published=lines.flatMap(line=>Object.keys(m.predictions?.[line]||{}));
-      const keys = limited || unique([...Object.keys(markets),...published,...(m.asian ? ['HDC'] : []),...Object.keys(m.splits||{})])
-        .filter(k=>supportedMarket(k)&&(k==='HDC'?m.asian:!(isExtra||combined) || k==='HAD' || published.includes(k) || m.splits?.[k]));
+      const keys = limited || unique([...Object.keys(markets),...published,...Object.keys(m.prices||{}),...(m.asian ? ['HDC'] : []),...Object.keys(m.splits||{}),'HAD'])
+        .filter(k=>supportedMarket(k)&&(k==='HDC'?m.asian:!(isExtra||combined) || k==='HAD' || published.includes(k) || m.splits?.[k] || m.prices?.[k]));
       $('market').innerHTML = values(keys,k=>k==='HDC' ? '讓球 · 主 '+handicap(m.asian.line) : marketName(k));
-      const quick = limited || (liveId==='F17'?['HAD','HDC','HIL:2.5','CRS','TTG','OOE','BTTS']:
+      $('all-lines').hidden=!pending(m);
+      const quick = limited || (liveId==='F20'?['HAD','HDC','HIL:2.5','CRS','CHL:10.5','FOUL:24.5']:
+        liveId==='F17'?['HAD','HDC','HIL:2.5','CRS','TTG','OOE','BTTS']:
         ['HAD','HDC','HIL:2.5','CRS','HFT','CHL:10.5','FOUL:22.5']).filter(k=>keys.includes(k));
       $('shortcuts').innerHTML = quick.map(k=>`<button data-market="${esc(k)}">${esc(({HDC:'讓球','HIL:2.5':'入球大細','CHL:10.5':'角球','FOUL:22.5':'犯規','FOUL:24.5':'犯規'})[k]||marketName(k))}</button>`).join('');
       selectMarket(keys.includes(market) ? market : keys[0]);
@@ -481,7 +497,10 @@
       if (!b) return;
       if (b.id === 'result') showResult = !showResult;
       else if (b.id === 'all') showAll = !showAll;
-      else if (b.dataset.view) pricesView = b.dataset.view==='prices';
+      else if (b.dataset.view) {
+        ticketView=b.dataset.view==='ticket';
+        pricesView=b.dataset.view==='prices';
+      }
       else return;
       renderMatch();
       $(b.id)?.focus({preventScroll:true});
@@ -515,12 +534,13 @@
       const a = split && {...split,odds:blockedLine(m,liveId,'odds')?undefined:split.odds,
         sport:blockedLine(m,liveId,'sport')?undefined:split.sport};
       const p = a || {odds:probability(m,'odds',key),sport:probability(m,'sport',key)};
-      const keys = a ? (isHandicap(key)?['H','A']:['O','U']) : unique([...Object.keys(p.odds),...Object.keys(p.sport)]);
-      const prices = stale(m) || m.quoted===false || !ready(m,liveId) ? {} : ((a ? a.prices : m.prices?.[key]) || {});
+      const book=(a ? a.prices : m.prices?.[key]) || {};
+      const keys = a ? (isHandicap(key)?['H','A']:['O','U']) : unique([...Object.keys(p.odds),...Object.keys(p.sport),...Object.keys(book)]);
+      const prices = stale(m) || m.quoted===false ? {} : book;
       const valid = k => finite(prices[k]) && prices[k]>1;
       const hasPrices = keys.length>0 && keys.every(valid);
       const ev = (line,k) => {
-        if (!hasPrices || !p[line]) return null;
+        if (!hasPrices || !p[line] || !ready(m,liveId)) return null;
         const v = p[line][k];
         if (!a) return finite(v) ? v*prices[k]-1 : null;
         if (!finite(a.line) || !keys.every(s=>validGrades(p[line][s]))) return null;
@@ -531,6 +551,63 @@
         return k != null && ev(line,k)>=0.05 ? k : null;
       };
       return {a,p,keys,prices,valid,hasPrices,ev,pick};
+    }
+    // Use the same quote, split-stake and expiry checks for every display.
+    const ticketNote='按一注 HK$10 試算預期淨損益。公平價為打和所需賠率，分注盤列全贏率，預計淨 ROI 計入贏半、走盤及輸半。+5% 是試算門檻，未確認可否單注，並無盈利保證。';
+    const selection=(key,view,k)=>view.a?splitSide(key,view.a,k):label(key,k);
+    function chance(view,line,k) {
+      const p=view.p[line]?.[k];
+      if (!view.a) return finite(p)?p:null;
+      return validGrades(p)?p.win:null;
+    }
+    function fairPrice(view,line,k) {
+      const p=view.p[line]?.[k];
+      if (!view.a) return p>0?1/p:null;
+      if (!validGrades(p) || p.win+p.half_win===0) return null;
+      return 1+(p.loss+p.half_loss/2)/(p.win+p.half_win/2);
+    }
+    function reason(m,view,line,k) {
+      if (!finite(chance(view,line,k))) return '暫缺模型';
+      if (stale(m)) return '報價過期';
+      if (!view.valid(k)) return '未有報價';
+      if (!view.hasPrices) return '報價未齊';
+      if (other(m)) return line==='odds'?'市場參考':'低信心試算';
+      const edge=view.ev(line,k);
+      if (!finite(edge)) return '資料不足';
+      if (edge<.05) return '未達 +5%';
+      return view.pick(line)===k?'試算候選':'非本盤首選';
+    }
+    function guidance(m,key,view,line) {
+      const k=top(view.keys,s=>chance(view,line,s));
+      const title=other(m)?(line==='odds'?'有賠率 · 市場去水':'無賠率 · 低信心試算'):lineLabels[line]+(view.a?' · 全贏率':' · 機率首選');
+      const head='<article class="'+line+'"><p>'+title+'</p>';
+      if (k==null) return head+'<div><b>暫缺</b></div><small>'+
+        (other(m)&&line==='sport'&&key==='HAD'?'暫缺足夠賽前往績':'未有此線預測，暫不建議')+'</small></article>';
+      const best=view.pick(line), q=view.valid(k)?number(view.prices[k]):stale(m)?'過期':'暫缺';
+      const action=stale(m)?'報價過期，暫不建議':!view.hasPrices?'未有完整報價，暫不建議':
+        other(m)?(line==='odds'?'市場參考，沒有獨立投注優勢':'低信心，僅試算，不列候選'):
+        best!=null?'試算候選　'+esc(selection(key,view,best))+' @ '+number(view.prices[best])+' · '+evText(view.ev(line,best)):
+        '觀望　'+(finite(view.ev(line,k))?'預計淨 ROI 未達 +5%':'資料不足');
+      return head+'<div><b>'+esc(selection(key,view,k))+'</b><strong>'+pct(chance(view,line,k))+'</strong></div>'+
+        '<small>馬會 '+q+' · 公平 '+number(fairPrice(view,line,k))+' · 淨 ROI '+signed(view.ev(line,k))+'</small>'+
+        '<small class="guidance">建議　'+action+'</small></article>';
+    }
+    function offerTable(items,across=false) {
+      const pair=fn=>lines.map(line=>'<span class="ticket-value">'+fn(line)+'</span>').join('');
+      const rows=items.map(({m,key,view,k},index)=>{
+        const price=view.valid(k)?number(view.prices[k]):stale(m)?'過期':'未報價';
+        const quote='<b>'+esc(selection(key,view,k))+'</b> <span>馬會 '+price+'</span>';
+        const sides=pair(l=>'<b class="'+l+'">'+lineLabels[l]+'</b>');
+        const name=teamName(m,'home')+' 對 '+teamName(m,'away');
+        const game=across?'<button class="text" data-ticket="'+index+'">'+esc(name)+' ↗</button><small>'+
+          esc([m.front_id,hkTime(m.kickoff).slice(5),combined?editionOf(m):liveId,marketName(key)].filter(Boolean).join(' · '))+'</small>':'';
+        const point=l=>view.ev(l,k);
+        const profit=l=>finite(point(l))?(point(l)>0?'+':point(l)<0?'−':'')+'$'+number(Math.abs(point(l)*10)):'—';
+        return row(game+'<div>'+quote+'</div>',[sides,pair(l=>pct(chance(view,l,k))),pair(l=>number(fairPrice(view,l,k))),
+          pair(l=>other(m)?signed(point(l)):evText(point(l))),pair(profit),pair(l=>esc(reason(m,view,l,k)))]);
+      });
+      const cols=[across?'賽事及選項':'投注選項','模型','機率','公平價','預計淨 ROI','每注損益','建議'];
+      return table(cols,rows,'ticket-grid');
     }
     function historicalReturns(key) {
       const found = lines.map(line=>fixtureVersion.metrics?.find(r=>r.market===key && r.model===line));
@@ -566,7 +643,7 @@
       $('live-version').innerHTML = [...allVersions.keys()].filter(id=>!combined||versionGroup(id)===groupOf(m)).map(id=>{
         const ok = available(id);
         const subset=limitedMarkets(id);
-        const note=id==='F17'&&!mainScoreMarkets.has(market.split(':')[0])?'全場入球玩法':
+        const note=scoreOnly(id,market)&&!mainScoreMarkets.has(market.split(':')[0])?(id==='F20'?'未涵蓋此盤':'全場入球玩法'):
           subset&&!subset.includes(market)?(subset.length===1?'僅主客和':'限六項玩法'):
           !ok.length?'暫缺':ok.length===1?'僅'+lineLabels[ok[0]]:'';
         const title=id===liveId?'':allVersions.get(id).title;
@@ -583,8 +660,8 @@
       $('cross-form').hidden=!(liveId==='F19'&&crossTrial(m));
       if (liveId==='F19') {
         const c=m.form_counts;
-        $('version-note').textContent=trial.title+(c?' · 主隊 '+count(c.home_games)+' 場，客隊 '+count(c.away_games)+' 場，聯賽 '+count(c.league_games)+' 場':'')+
-          (!supported.includes('sport')?' · 暫缺足夠賽前往績':'');
+        $('version-note').textContent='市場基準／球隊往績試驗，未驗證。無賠率線低信心，僅試算。'+(c?'主隊 '+count(c.home_games)+' 場，客隊 '+count(c.away_games)+' 場。':'')+
+          (!m.versions?.F19?.predictions?.sport?.HAD?'暫缺足夠賽前往績。':'');
         $('squad-toggle').hidden=$('squad').hidden=true;
       }
       panels.renderNews(m,liveId==='F6' && ready(m,liveId) && live(m));
@@ -618,6 +695,14 @@
         if (v?.predictions?.odds && (total===false || total==null&&!m.prices?.['HIL:2.5']))
           $('version-note').textContent+=' · 未採用 2.5 大細報價。';
       }
+      if (!combined && !$('competition').hidden && !$('nearest').disabled) {
+        const shortcut=document.createElement('button');
+        shortcut.id='nearest-match';
+        shortcut.className='text';
+        shortcut.textContent='回到最近開賽 ↑';
+        shortcut.onclick=()=>$('nearest').click();
+        $('version-note').append('　',shortcut);
+      }
     }
     function renderMatch() {
       const m = matches[active];
@@ -628,19 +713,30 @@
       const availability = live(m)&&!hasQuote(m)?'未有報價':blocked ? '報價已失效，只供回顧' : live(m) ? '有報價 · 有效至 '+hkTime(m.expires_at)+' HKT' : '';
       $('origin').innerHTML = [m.source,capture,availability].filter(Boolean).map(s=>`<span>${esc(s)}</span>`).join('') || '未有已核實報價';
       const view = analysisFor(m,market);
-      if (view.a) { block.innerHTML = splitView(view); return; }
+      $('live-glance').hidden=!live(m);
+      $('live-glance').innerHTML=!live(m)?'':lines.map(line=>{
+        const k=top(view.keys,s=>chance(view,line,s));
+        const lead=esc(lineLabels[line]+' · '+(other(m)?line==='odds'?'市場參考':'低信心試算':marketName(market)));
+        if (k==null) return '<div>'+lead+'<b>暫缺模型</b></div>';
+        const quote=view.valid(k)?'馬會 '+number(view.prices[k]):stale(m)?'已過期':'未報價';
+        return '<div>'+lead+'<b>'+esc(selection(market,view,k))+' '+pct(chance(view,line,k))+'</b>'+
+          quote+' · ROI '+signed(view.ev(line,k))+'</div>';
+      }).join('');
+      if (view.a) { block.innerHTML = splitView(view,m); return; }
       const {p,keys,prices,valid,hasPrices,ev,pick} = view;
       const name = k => esc(label(market,k));
       const leaders = lines.map(line=>top(keys,k=>p[line][k]));
       const different = leaders.every(Boolean) && leaders[0] !== leaders[1];
       const actual = m.actual?.[market];
       const result = actual == null ? '' : `<button id="result" class="outline" aria-pressed="${showResult}">${showResult ? '賽果　'+name(String(actual))+'　×' : '查看賽果'}</button>`;
-      const title = `<div class="panel-head"><h2>${esc(marketName(market))}${different?'<span class="differ">首選分歧</span>':''}</h2>${result}</div>`;
+      const title = `<div class="panel-head"><h2>${esc(marketName(market))}${different?'<span class="differ">首選分歧</span>':''}</h2>${result}</div>`+
+        (keys.length && leaders.every(k=>k==null)?'<p class="table-note">兩線均缺少本場預測，暫停建議及預計 ROI。</p>':'');
       if (!keys.length) {
         block.innerHTML = title + dash(liveId==='F19'?'未有完整主客和報價。無賠率線暫缺足夠賽前往績。':'有賠率及無賠率線均缺少本場預測。');
         return;
       }
       const cards = lines.map((line,i)=>{
+        if (live(m)) return guidance(m,market,view,line);
         const k = leaders[i];
         const bet = pick(line);
         const lowConfidence=liveId==='F19'&&crossTrial(m);
@@ -650,8 +746,10 @@
           `<div><b>${name(k)}</b><strong>${pct(p[line][k])}</strong></div><small>${advice}</small>` :
           '<div><b>暫缺</b></div><small>'+(liveId==='F19'&&line==='sport'?'暫缺足夠賽前往績':'此線沒有完整預測')+'</small>'}</article>`;
       }).join('');
+      const ticket=live(m)&&ticketView;
       const tabs = `<div class="panel-head tabs"><h3>逐項比較 <small>${keys.length} 項</small></h3><div class="seg">
-        <button id="prob-tab" data-view="prob" aria-pressed="${!pricesView}">機率</button>
+        ${live(m)?'<button id="ticket-tab" data-view="ticket" aria-pressed="'+ticket+'">一注試算</button>':''}
+        <button id="prob-tab" data-view="prob" aria-pressed="${!ticket&&!pricesView}">機率</button>
         <button id="price-tab" data-view="prices" aria-pressed="${pricesView}">賠率與回報</button></div></div>`;
       if (keys.length > 6) keys.sort((a,b)=>(p.odds[b] ?? p.sport[b])-(p.odds[a] ?? p.sport[a]));
       const overround = hasPrices ? keys.reduce((s,k)=>s+1/prices[k],0) : null;
@@ -678,10 +776,13 @@
       const analysis = (withSD?(calibrated?'標準差只反映校準參數的不確定度，單位為百分點，不含賽果隨機性。':
         '標準差反映同一線內各模型的機率分歧，單位為百分點，不能解讀為置信區間。'):'')+
         (hasPrices ? `報價倒數合計 ${pct(overround)}。` : '未有完整對應報價。');
-      block.innerHTML = title+`<div class="duo">${cards}</div>`+(hasPrices?historicalReturns(market):'')+tabs+table(columns,rows,pricesView?'prices':'probs')+more+`<p class="table-note">${note}${order}${analysis}</p>`;
+      const instant=ticket?offerTable((showAll?keys:keys.slice(0,8)).map(k=>({m,key:market,view,k}))):'';
+      block.innerHTML = title+`<div class="duo">${cards}</div>`+tabs+(ticket?instant:table(columns,rows,pricesView?'prices':'probs'))+more+
+        `<p class="table-note">${ticket?ticketNote:note}${order}${analysis}</p>`+(hasPrices?historicalReturns(market):'');
     }
 
-    function splitView({a,keys,hasPrices,prices,ev,pick}) {
+    function splitView(view,m) {
+      const {a,keys,hasPrices,prices,ev,pick}=view;
       if (!finite(a.line)) return dash('本場沒有已核實的盤口。');
       const title = splitNames[market.split(':')[0]] || marketName(market);
       const sub = isHandicap(market) ? '主隊 '+handicap(a.line) : number(a.line);
@@ -694,6 +795,7 @@
         return row(text,[...grades(p).map(v=>pct(v)),number(p.fair),quote,evText(ev(line,k))]);
       }));
       const tips = lines.map(line=>{
+        if (live(m)) return guidance(m,market,view,line);
         const k = pick(line), side = top(keys,s=>a[line]?.[s]?.win);
         if (side==null || !keys.every(s=>validGrades(a[line]?.[s]))) return `<article class="${line}"><p>${esc(activeName(line))}</p><div><b>暫缺</b></div><small>此線沒有完整預測</small></article>`;
         const advice = !hasPrices ? '報價未齊，暫不試算' : k!=null ?
@@ -701,12 +803,151 @@
         return `<article class="${line}"><p>${esc(activeName(line))} · 全贏</p><div><b>${esc(splitSide(market,a,side))}</b><strong>${pct(a[line][side].win)}</strong></div><small>${advice}</small></article>`;
       }).join('');
       return `<div class="panel-head"><h2>${esc(title)}　${sub}</h2></div><div class="duo">${tips}</div>`+
+        (live(m)?offerTable(keys.map(k=>({m,key:market,view,k})))+'<p class="table-note">'+ticketNote+'</p>':'')+
         (hasPrices?historicalReturns(market):'')+table(columns,rows,'asian')+
         '<p class="table-note">走盤退回本金，贏半或輸半只結算半注。打和賠率按全贏加一半贏半的機率及全輸加一半輸半的機率計算。</p>';
     }
 
     const quotedMarkets = m => unique([...Object.keys(m.prices||{}),...(m.asian?['HDC']:[]),...Object.keys(m.splits||{})])
-      .filter(k=>(combined?!other(m)||k==='HAD':supportedMarket(k))&&(k!=='HDC'||m.asian));
+      .filter(k=>(combined||supportedMarket(k))&&(k!=='HDC'||m.asian));
+    // The cross-match list is paged and evaluated only while visible.
+    const poolNames={HAD:'主客和',FHA:'半場主客和',HHA:'讓球主客和',HDC:'讓球',FHH:'半場讓球',
+      HIL:'入球大細',FHL:'半場入球大細',CRS:'波膽',FCS:'半場波膽',HFT:'半全場',TTG:'總入球',
+      FTS:'第一隊入球',OOE:'入球單雙',BTTS:'兩隊入球',FOUL:'犯規大細',...splitNames};
+    const poolKey=(m,k)=>k==='HDC'&&finite(m.asian?.line)?'HDC:'+m.asian.line:k;
+    const poolLabel=k=>k.startsWith('HDC:')?'讓球 · 主 '+handicap(Number(k.split(':')[1])):marketName(k);
+    const scope=$('board-scope'), pool=$('board-pool'), lineFilter=$('board-line'), coverage=$('board-coverage'), rule=$('board-rule');
+    const pendingGames=matches.map((m,i)=>({m,i})).filter(x=>pending(x.m));
+    const boardSize=12;
+    let boardData,boardRows=[],visibleRows=[];
+    function initBoard() {
+      if (boardData) return;
+      const keys=new Set();
+      boardData=pendingGames.map(({m,i})=>{
+        const list=unique(['HAD',...quotedMarkets(m),...lines.flatMap(l=>Object.keys(m.predictions?.[l]||{}))])
+          .filter(k=>combined||supportedMarket(k));
+        for(const key of list) keys.add(poolKey(m,key));
+        return {m,i,list};
+      });
+      const choices=[...keys];
+      scope.innerHTML=option('','全部場次')+boardData.map(({m})=>option(m.id,[m.front_id,teamName(m,'home')+' 對 '+teamName(m,'away')].filter(Boolean).join(' · '))).join('');
+      const families=unique(choices.map(k=>k.split(':')[0]));
+      pool.innerHTML=option('','全部玩法')+values(families,k=>poolNames[k]||marketName(k));
+      rule.value='either';coverage.value='quoted';
+      for (const id of ['board-scope','board-pool','board-rule','board-coverage']) restore(id);
+      function updateLines() {
+        const list=choices.filter(k=>!pool.value||k.split(':')[0]===pool.value);
+        list.sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
+        lineFilter.innerHTML=option('','全部盤線')+values(list,poolLabel);
+        lineFilter.hidden=list.length<2;
+      }
+      updateLines();restore('board-line');
+      pool.onchange=()=>{updateLines();boardPage=0;drawBoard();};
+      for (const f of [lineFilter,scope,coverage,rule]) f.onchange=()=>{boardPage=0;drawBoard();};
+    }
+    function showBoardPage() {
+      const pages=Math.ceil(boardRows.length/boardSize);
+      boardPage=Math.max(0,Math.min(boardPage,pages-1));
+      visibleRows=boardRows.slice(boardPage*boardSize,(boardPage+1)*boardSize);
+      $('board-rows').innerHTML=visibleRows.length?offerTable(visibleRows,true):
+        dash(boardMode==='best'?'未有符合條件的獨立模型首選。可選「全部盤口」核對機率及觀望原因。':'未有符合篩選的盤口。可選「包括無報價」檢查其餘預測。');
+      $('board-pages').hidden=pages<2;
+      $('board-prev').disabled=boardPage===0;
+      $('board-next').disabled=boardPage>=pages-1;
+      $('board-page').textContent=(boardPage+1)+' / '+pages;
+    }
+    function drawBoard() {
+      const best=boardMode==='best';
+      initBoard();
+      rule.hidden=!best;
+      coverage.hidden=best;
+      $('board-heading').textContent=best?'跨場首選':'全部盤口';
+      let fixtures=0,eligible=0,reference=0;
+      boardRows=[];
+      for(const {m,i,list} of boardData) {
+        if (!pending(m)||scope.value&&String(m.id)!==scope.value) continue;
+        const picked=[];
+        let any=false;
+        for(const key of list) {
+          if(pool.value&&key.split(':')[0]!==pool.value || lineFilter.value&&poolKey(m,key)!==lineFilter.value) continue;
+          const view=analysisFor(m,key);
+          if(!view.keys.length) continue;
+          any=true;
+          if (!best) {
+            for(const k of view.keys) {
+              if(coverage.value==='quoted'&&!view.valid(k) || coverage.value==='unpriced'&&view.valid(k) ||
+                 coverage.value==='missing'&&lines.every(l=>finite(chance(view,l,k)))) continue;
+              boardRows.push({m,i,key,view,k});
+            }
+          } else if(!other(m)&&view.hasPrices) {
+            const a=view.pick('odds'),b=view.pick('sport');
+            const candidates=rule.value==='both'?(a===b?[a]:[]):rule.value==='either'?unique([a,b]):[view.pick(rule.value)];
+            for (const k of candidates) {
+              if (k==null) continue;
+              const ev=lines.map(l=>view.ev(l,k)).filter(finite);
+              const score=rule.value==='both'?Math.min(...ev):rule.value==='either'?Math.max(...ev):view.ev(rule.value,k);
+              picked.push({m,i,key,view,k,score});
+            }
+          }
+        }
+        if (any) { fixtures++; if (other(m)) reference++; }
+        if (best && picked.length) { eligible+=picked.length; boardRows.push(picked.reduce((a,b)=>a.score>=b.score?a:b)); }
+      }
+      const action=best?count(eligible)+' 項達標 · 每場最多一項，共 '+count(boardRows.length)+' 項':count(boardRows.length)+' 個選項';
+      $('board-summary').textContent=count(fixtures)+' 場 · '+action+
+        (reference?' · F19 有 '+count(reference)+' 場僅供試算，未列首選。':'')+' 按香港開賽時間排列，點球隊查看詳情。';
+      $('board-note').textContent=(best?'按選定玩法比較每場最高預計淨 ROI。兩線同選按較低值，任一線按較高值。高賠率對機率誤差尤其敏感。':'馬會實價取自各場有效快照，無報價不以模型補值。')+ticketNote;
+      showBoardPage();
+    }
+    function switchBoard(mode,scroll=false) {
+      boardMode=$('offers').hidden?'match':mode;
+      const match=boardMode==='match';
+      $('live-board').hidden=match;
+      document.querySelector('nav a[href="#matches"]').setAttribute('aria-current',match?'page':'false');
+      document.querySelector('nav a[href="#offers"]').setAttribute('aria-current',match?'false':'page');
+      $('study').classList.toggle('board-open',!match);
+      for(const b of $('offer-switch').children) b.setAttribute('aria-pressed',String(b.dataset.offer===boardMode));
+      if (!match) drawBoard();
+      else { $('board-rows').replaceChildren(); boardRows=[];visibleRows=[]; }
+      if (scroll) $('offers').scrollIntoView({block:'start'});
+    }
+    function openBoard(mode,fixture) {
+      boardPage=0;
+      initBoard();
+      scope.value=fixture?.id||'';
+      if (fixture) { pool.value='';lineFilter.value='';coverage.value='any'; }
+      switchBoard(mode,true);
+      if(fixture) pool.onchange();
+    }
+    $('offer-switch').onclick=e=>{
+      const mode=e.target.closest('[data-offer]')?.dataset.offer;
+      if (!mode || mode===boardMode) return;
+      if (mode==='match') switchBoard(mode); else openBoard(mode);
+    };
+    $('all-lines').onclick=()=>openBoard('all',matches[active]);
+    for (const [id,d] of [['board-prev',-1],['board-next',1]]) $(id).onclick=()=>{
+      boardPage+=d;drawBoard();$('offers').scrollIntoView({block:'start'});
+    };
+    $('board-rows').onclick=e=>{
+      const button=e.target.closest('[data-ticket]');
+      if (!button) return;
+      const selected=visibleRows[Number(button.dataset.ticket)];
+      if (!selected || !pending(selected.m)) {drawBoard();return;}
+      $('league').value=availability.value=$('search').value='';
+      phase='all';active=selected.i;market=selected.key;pricesView=false;ticketView=true;
+      switchBoard('match');renderList();showAll=true;renderMatch();
+      $('detail').scrollIntoView({block:'start'});
+    };
+    document.querySelector('nav a[href="#offers"]').onclick=e=>{
+      e.preventDefault();
+      if ($('offers').hidden) { $('ideas').scrollIntoView({block:'start'});return; }
+      openBoard('best');
+    };
+    document.querySelector('nav a[href="#matches"]').onclick=e=>{
+      e.preventDefault();
+      switchBoard('match');
+      ($('offers').hidden?$('matches'):$('offers')).scrollIntoView({block:'start'});
+    };
     $('idea-market').innerHTML = option('','全部玩法')+values(unique(matches.flatMap(quotedMarkets)),marketName);
     $('scope').value='live';
     $('agreement').value='both';
@@ -719,7 +960,7 @@
       const mode = $('agreement').value, pre = $('scope').value==='live', selected = $('idea-market').value;
       const seen = [];
       matches.forEach((m,i)=>{
-        if (live(m)!==pre || stale(m)) return;
+        if (live(m)!==pre || stale(m) || other(m)) return;
         for (const key of quotedMarkets(m)) {
           if (selected && selected!==key) continue;
           const {a,hasPrices,prices,pick,ev} = analysisFor(m,key);
@@ -765,6 +1006,8 @@
       phase = 'all';
       active = i;
       market = key;
+      switchBoard('match');
+      ticketView = false;
       pricesView = true;
       renderList();
       location.hash = 'matches';
@@ -835,6 +1078,7 @@
       const sizes=lines.map(line=>metrics.find(r=>r.market===k && r.model===line)?.n);
       for (const [id,meta] of allVersions) {
         if (cohort(id)!==cohort(testId)) continue;
+        if (nextWindow && exploratory(id)!==exploratory(testId)) continue;
         if (id==='F15' && mainScoreMarkets.has(k.split(':')[0]) && allVersions.has('F10')) continue;
         const version=studyBlock(meta);
         const results = lines.map(key=>version.metrics?.find(r=>r.market===k && r.model===key));
@@ -875,7 +1119,7 @@
       visible.sort((a,b)=>finite(a[sortBy]) && finite(b[sortBy]) ? order*(a[sortBy]-b[sortBy]) : Number(finite(b[sortBy]))-Number(finite(a[sortBy])));
       exportRows = visible;
       if (!visible.length) {
-        $('bench').innerHTML = dash(nextWindow&&!metrics.length?'此版本尚未發布季中外推結果。':'所選玩法及模型沒有已發布的測試成績。');
+        $('bench').innerHTML = dash(nextWindow&&!metrics.length?(postReview?'此版本尚未發布解封後探索結果。':'此版本尚未發布季中外推結果。'):'所選玩法及模型沒有已發布的測試成績。');
         return;
       }
       function scoreColumn(key) {
@@ -926,10 +1170,11 @@
     for (const id of ['test-market','test-model','test-league']) restore(id);
     renderResearch();
     renderShortlist();
+    switchBoard(boardMode);
     function state() {
       const controls = Object.fromEntries([...document.querySelectorAll('#study select')].map(el=>[el.id,el.value]));
       if (!controls['live-version']) controls['live-version']=liveId;
-      return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,controls,sortBy,search:$('search').value};
+      return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,controls,sortBy,search:$('search').value};
     }
     return {state,checkQuotes};
   }
