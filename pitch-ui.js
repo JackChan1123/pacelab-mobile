@@ -28,7 +28,7 @@
     theme(dark = !dark);
     try { localStorage.setItem('pacelab-theme',dark ? 'dark' : 'light'); } catch {}
   };
-  let controller, source, study, division;
+  let controller, source, study, division, builder;
   const memories=new Map();
   const live = m => !!m.kickoff || m.status?.startsWith('賽前') || !!m.expires_at || !!m.captured_at;
   const extended = m => m.group==='extended';
@@ -37,16 +37,17 @@
   const byGroup = {main:'F1',extended:'F7',other:'F19'};
   const editionOf = m => byGroup[groupOf(m)];
   const versionGroup = id => id==='F19'?'other':id==='F7'?'extended':'main';
-  const cohort = id => id.endsWith('-XI') || ['F6','F7','F9','F11','F14','F18','F19'].includes(id)?id:'main';
+  const cohort = id => id.endsWith('-XI') || ['F6','F7','F9','F11','F14','F18','F19','F22'].includes(id)?id:'main';
   const pending = m => live(m) && (!Number.isFinite(Date.parse(m.kickoff)) || Date.parse(m.kickoff)>Date.now());
   const trial = {id:'F19',title:'市場基準／球隊往績試驗，未驗證',
     description:'有賠率線以各盤馬會報價去水作市場參考。無賠率線按賽前往績推算入球，半場及角球須有足夠資料。這些低信心試算尚未驗證，不列入跨場首選。',
     models:{odds:'有賠率 · 馬會去水基準',sport:'無賠率 · 球隊往績試驗'}};
   const isImpact=id=>id==='F11'||id==='F11-XI';
   const mainScoreMarkets=new Set(['HAD','HDC','HHA','CRS','HIL','HLH','HLA','TTG','OOE','BTTS']);
-  const scoreOnly=(id,k)=>id==='F17'||(id==='F20'&&!['CHL:10.5','FOUL:24.5'].includes(k));
-  const exploratory=id=>id==='F20';
-  const postTitle='聯賽攻守後驗與和局傾向';
+  const rotationModel=id=>id==='F22'||id==='F22-XI';
+  const scoreOnly=(id,k)=>id==='F17'||rotationModel(id)||(id==='F20'&&!['CHL:10.5','FOUL:24.5'].includes(k));
+  const exploratory=id=>id==='F20'||rotationModel(id);
+  const postTitles={F20:'聯賽攻守後驗與和局傾向',F22:'正選輪換與比分','F22-XI':'已公布正選與比分'};
   function limitedMarkets(id) {
     if (['F8','F16'].includes(id)) return ['HAD','FHA','HFT','HIL:2.5','CHL:10.5','FOUL:24.5'];
     return ['F9','F11','F11-XI','F12','F13','F14','F18'].includes(id)?['HAD']:null;
@@ -68,6 +69,10 @@
     const changed=target!==division;
     if (controller) memories.set(division,controller.state());
     let state=memories.get(target);
+    const prior=memories.get(division);
+    if (changed && !request && ['same','multi'].includes(prior?.boardMode)) {
+      state={...state,boardMode:prior.boardMode};
+    }
     if (request?.reset) state=undefined;
     else if (request?.id) state={...state,match:request.id,market:request.market||'HAD',phase:'live',search:'',boardMode:'match',
       controls:{...state?.controls,league:'',availability:'','live-version':request.version||byGroup[target]}};
@@ -81,7 +86,7 @@
       $(key+'-games').textContent=list.filter(pending).length+' 場';
     }
     $('nearest').disabled=!upcoming.length;
-    $('offers').hidden=!upcoming.length&&$('competition').hidden;
+    $('offers').hidden=!upcoming.length&&$('competition').hidden&&!builder;
     $('nearest').onclick=()=>{
       reload(source,study,'all',{reset:true});
       if (location.hash!=='#matches') location.hash='matches';
@@ -117,6 +122,9 @@
     selected.sort((a,b)=>phase(a)-phase(b) || (live(a)?1:-1)*(when(a)-when(b)) ||
       String(a.front_id||a.id).localeCompare(String(b.front_id||b.id),'en',{numeric:true}));
     const nextKickoff=Math.min(...upcoming.map(m=>Date.parse(m.kickoff)).filter(Number.isFinite));
+    if (upcoming.length||builder) {
+      builder=window.PitchBuilder.mount($('builder'),raw,{onRefresh:()=>$('reload').click()});
+    }
     controller=mount({...raw,matches:selected,forward},subset,state,isExtra,!$('competition').hidden,target,nextKickoff);
     division=target;
     const added = versions.filter(v=>v.metrics?.length && !study?.versions?.some(old=>old.id===v.id && old.metrics?.length));
@@ -178,7 +186,8 @@
     const testId = saved?.controls['test-version'] || (combined&&data.matches.length?editionOf(data.matches[0]):null) ||
       [...allVersions.values()].filter(v=>v.metrics?.length).at(-1)?.id || first;
     for (const id of [liveId,testId]) if (!allVersions.has(id)) allVersions.set(id,{id,title:'暫缺'});
-    if (allVersions.has('F20') && !allVersions.get('F20').title) allVersions.set('F20',{...allVersions.get('F20'),title:postTitle});
+    for (const [id,title] of Object.entries(postTitles)) if (allVersions.has(id) && !allVersions.get(id).title)
+      allVersions.set(id,{...allVersions.get(id),title});
     const nextWindow = saved?.controls['test-window']==='next';
     const postReview=nextWindow&&exploratory(testId);
     const studyBlock = version => nextWindow ? version.next || {} : version;
@@ -196,6 +205,10 @@
       }
       if (!id.endsWith('-XI')) return true;
       if (window.PitchSquadState(m)!=='confirmed') return false;
+      if (id==='F22-XI') {
+        const status=m.versions?.[id]?.rotation;
+        return status?.xi===true&&[status.home_matched,status.away_matched].every(n=>Number.isInteger(n)&&n>=9&&n<=11);
+      }
       if (id==='F11-XI') return m.versions?.[id]?.impact?.availability?.xi!==false;
       const coverage=m.player_coverage;
       return id!=='F4-XI' || !coverage || (coverage.confirmed===true && !coverage.identity_conflict &&
@@ -227,10 +240,11 @@
       const edition=combined?editionOf(m):liveId;
       if (edition==='F1') return m;
       let v = eligibility[i]?m.versions?.[edition]:null;
+      if (!v && edition==='F22-XI') m={...m,versions:{...m.versions,[edition]:null}};
       if (v && disabled[i]) {
         const keep=block=>block && Object.fromEntries(Object.entries(block)
           .filter(([key])=>!(disabled[i]&({odds:2,sport:1}[key]||0))));
-        v={...v,predictions:keep(v.predictions||{odds:v.odds,sport:v.sport}),dependency:keep(v.dependency),directions:keep(v.directions),
+        v={...v,predictions:keep(v.predictions||{odds:v.odds,sport:v.sport}),dependency:keep(v.dependency),directions:keep(v.directions),rotation:keep(v.rotation),
           model_sd:keep(v.model_sd),calibration_sd:keep(v.calibration_sd),asian:keep(v.asian),
           splits:Object.fromEntries(Object.entries(v.splits||{}).map(([key,split])=>[key,keep(split)]))};
         m={...m,versions:{...m.versions,[liveId]:v}};
@@ -326,7 +340,7 @@
     const xg=testId==='F17'&&test.metrics?.length&&!test.description?.includes('Understat')?
       '歷史預期入球（xG）由 Understat 提供，經 xGTables 配對。只作訓練時的輔助目標。推算時不讀取該場賽後 xG。':'';
     $('version-info').innerHTML = [test.description,test.note,basis,shared,xg,...shrinkage(test,testId)].filter(v=>v&&(testId!=='F1'||nextWindow)).map(v=>`<p>${esc(v)}</p>`).join('');
-    if (postReview) $('version-info').insertAdjacentHTML('afterbegin','<p class="review-flag">2026/27 · 解封後探索　設計 F20 前已檢視這段賽果，無法當作獨立盲測。</p>');
+    if (postReview) $('version-info').insertAdjacentHTML('afterbegin','<p class="review-flag">2026/27 · 解封後探索　設計 '+esc(testId)+' 前已檢視這段賽果，無法當作獨立盲測。</p>');
     const date = new Date(data.generated);
     $('generated').textContent = isNaN(date) ? '' : '足球快照　'+date.toLocaleString('sv-SE',{timeZone:'Asia/Hong_Kong',dateStyle:'short',timeStyle:'short'})+' HKT';
     const preGames=matches.filter(live).length;
@@ -373,6 +387,7 @@
     function checkQuotes() {
       if (Date.now()>=nextKickoff) { reload(); return; }
       gaps.refresh();
+      if (boardMode==='same') same.check();
       if (data.matches.some((m,i)=>eligibility[i]!==ready(m,liveId) || disabled[i]!==inputState(m) ||
           minutesValidity[i]!==staleMinutes(m))) {
         reload();
@@ -388,7 +403,7 @@
           span.textContent = matchStatus(m);
         }
         renderShortlist();
-        if (boardMode!=='match') drawBoard();
+        if (boardMode==='all'||boardMode==='best') drawBoard();
       }
     }
     $('league').innerHTML = option('','全部聯賽') + values(unique(matches.map(m=>m.league)).sort((a,b)=>leagueName(a).localeCompare(leagueName(b),'zh-HK')),leagueName);
@@ -473,8 +488,10 @@
         .filter(k=>supportedMarket(k)&&(k==='HDC'?m.asian:!(isExtra||combined) || k==='HAD' || published.includes(k) || m.splits?.[k] || m.prices?.[k]));
       $('market').innerHTML = values(keys,k=>k==='HDC' ? '讓球 · 主 '+handicap(m.asian.line) : marketName(k));
       $('all-lines').hidden=!pending(m);
+      $('see-same').hidden=!pending(m)||!m.same_game?.offers?.length;
+      $('add-multi').hidden=!pending(m)||!hasQuote(m)||stale(m);
       const quick = limited || (liveId==='F20'?['HAD','HDC','HIL:2.5','CRS','CHL:10.5','FOUL:24.5']:
-        liveId==='F17'?['HAD','HDC','HIL:2.5','CRS','TTG','OOE','BTTS']:
+        liveId==='F17'||rotationModel(liveId)?['HAD','HDC','HIL:2.5','CRS','TTG','OOE','BTTS']:
         ['HAD','HDC','HIL:2.5','CRS','HFT','CHL:10.5','FOUL:22.5']).filter(k=>keys.includes(k));
       $('shortcuts').innerHTML = quick.map(k=>`<button data-market="${esc(k)}">${esc(({HDC:'讓球','HIL:2.5':'入球大細','CHL:10.5':'角球','FOUL:22.5':'犯規','FOUL:24.5':'犯規'})[k]||marketName(k))}</button>`).join('');
       selectMarket(keys.includes(market) ? market : keys[0]);
@@ -600,7 +617,8 @@
         const sides=pair(l=>'<b class="'+l+'">'+lineLabels[l]+'</b>');
         const name=teamName(m,'home')+' 對 '+teamName(m,'away');
         const game=across?'<button class="text" data-ticket="'+index+'">'+esc(name)+' ↗</button><small>'+
-          esc([m.front_id,hkTime(m.kickoff).slice(5),combined?editionOf(m):liveId,marketName(key)].filter(Boolean).join(' · '))+'</small>':'';
+          esc([m.front_id,hkTime(m.kickoff).slice(5),combined?editionOf(m):liveId,
+            liveId==='F22'&&m.versions?.F22?.rotation?.source==='missing'?'僅球隊基準':'',marketName(key)].filter(Boolean).join(' · '))+'</small>':'';
         const point=l=>view.ev(l,k);
         const profit=l=>finite(point(l))?(point(l)>0?'+':point(l)<0?'−':'')+'$'+number(Math.abs(point(l)*10)):'—';
         return row(game+'<div>'+quote+'</div>',[sides,pair(l=>pct(chance(view,l,k))),pair(l=>number(fairPrice(view,l,k))),
@@ -670,6 +688,13 @@
       gaps.link(m,peer);
       panels.renderImpact(matches[active],liveId,live(m),ready(m,liveId));
       panels.renderExposure(matches[active],liveId==='F14' && ready(m,liveId),live(m),minutesValidity[active]);
+      panels.renderRotation(matches[active],liveId,live(m),ready(m,liveId));
+      if (rotationModel(liveId) && ready(m,liveId) && supported.length) {
+        const r=matches[active].versions?.[liveId]?.rotation;
+        if (liveId==='F22-XI') $('version-note').textContent=live(m)?'按已核實正選重算，雙方各配對至少 9 人。':'歷史正選由賽後資料還原，無法當作當時可用的名單。';
+        else if (r?.source==='missing') $('version-note').textContent='缺球員往績，只用各自同線球隊基準，未作輪換調整。';
+        else $('version-note').textContent='公布正選前推算 · 按多種可能陣容的機率加總。';
+      }
       if (['F11','F11-XI','F13','F14'].includes(liveId) && ready(m,liveId) && disabled[active])
         $('version-note').textContent='傷停快照已過期，暫停依賴該快照的預測。';
       if (liveId==='F9' && (disabled[active]&1))
@@ -905,17 +930,30 @@
       $('board-note').textContent=(best?'按選定玩法比較每場最高預計淨 ROI。兩線同選按較低值，任一線按較高值。高賠率對機率誤差尤其敏感。':'馬會實價取自各場有效快照，無報價不以模型補值。')+ticketNote;
       showBoardPage();
     }
+    const same=window.PitchSameGame.create(matches,id=>{
+      const index=matches.findIndex(m=>String(m.id)===id);
+      if (index<0 || !pending(matches[index])) {same.draw();return;}
+      $('league').value=availability.value=$('search').value='';
+      phase='all';active=index;market='HAD';showAll=true;
+      switchBoard('match');renderList();renderMatch();
+      $('detail').scrollIntoView({block:'start'});
+    },saved?.same);
     function switchBoard(mode,scroll=false,initial=false) {
       boardMode=$('offers').hidden?'match':mode;
       const match=boardMode==='match';
-      $('live-board').hidden=match;
+      const board=boardMode==='best'||boardMode==='all';
+      $('live-board').hidden=!board;
+      $('same-game').hidden=boardMode!=='same';
+      $('multi-game').hidden=boardMode!=='multi';
       if (!initial||!location.hash||['#offers','#matches'].includes(location.hash)) {
         for (const link of document.querySelectorAll('nav a')) link.setAttribute('aria-current',link.hash===(match?'#matches':'#offers')?'page':'false');
       }
       $('study').classList.toggle('board-open',!match);
       for(const b of $('offer-switch').children) b.setAttribute('aria-pressed',String(b.dataset.offer===boardMode));
-      if (!match) drawBoard();
+      if (board) drawBoard();
       else { $('board-rows').replaceChildren(); boardRows=[];visibleRows=[]; }
+      if (boardMode==='same') same.draw();
+      if (boardMode==='multi') builder?.refresh();
       if (scroll) $('offers').scrollIntoView({block:'start'});
     }
     function openBoard(mode,fixture) {
@@ -929,9 +967,17 @@
     $('offer-switch').onclick=e=>{
       const mode=e.target.closest('[data-offer]')?.dataset.offer;
       if (!mode || mode===boardMode) return;
-      if (mode==='match') switchBoard(mode); else openBoard(mode);
+      if (mode==='best'||mode==='all') openBoard(mode); else switchBoard(mode);
     };
     $('all-lines').onclick=()=>openBoard('all',matches[active]);
+    $('see-same').onclick=()=>{
+      same.select(matches[active]?.id);
+      switchBoard('same',true);
+    };
+    $('add-multi').onclick=()=>{
+      builder?.add(matches[active]?.id);
+      switchBoard('multi',true);
+    };
     for (const [id,d] of [['board-prev',-1],['board-next',1]]) $(id).onclick=()=>{
       boardPage+=d;drawBoard();$('offers').scrollIntoView({block:'start'});
     };
@@ -1082,6 +1128,7 @@
     panels.renderStack(test,testId);
     panels.renderExternal(testId,allVersions);
     panels.renderPosterior(test,testId,postReview);
+    panels.renderRotationStudy(test,testId,postReview);
     function compareEditions(k) {
       const rows=[];
       const sizes=lines.map(line=>metrics.find(r=>r.market===k && r.model===line)?.n);
@@ -1183,7 +1230,7 @@
     function state() {
       const controls = Object.fromEntries([...document.querySelectorAll('#study select')].map(el=>[el.id,el.value]));
       if (!controls['live-version']) controls['live-version']=liveId;
-      return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,controls,sortBy,search:$('search').value};
+      return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,same:same.state(),controls,sortBy,search:$('search').value};
     }
     return {state,checkQuotes};
   }

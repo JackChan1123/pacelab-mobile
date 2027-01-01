@@ -51,7 +51,7 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     const section=$('external-study'), report=research?.external_roi;
     const results=(report?.market==='HAD'&&Array.isArray(report.rows)?report.rows:[])
       .filter(r=>r.external && available.has(r.version) && lines.includes(r.line) && !['F19','F20'].includes(r.version));
-    section.hidden=!results.length || id==='F20';
+    section.hidden=!results.length || ['F20','F22','F22-XI'].includes(id);
     if (section.hidden) return;
     const names={main:'五大聯賽',extended:'擴充聯賽',xi:'歷史正選',impact:'球員配對',impact_xi:'球員配對及正選',
       panel:'多莊家配對',fpl_minutes:'英超上陣時間',fpl_news:'英超傷停'};
@@ -171,11 +171,12 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     const items=records.map(r=>{
       const list=(...keys)=>keys.map(k=>count(r[k])).join(' ／ ');
       return row(rules[r.rule],[list('covered','selected'),list('pending','void','unresolved'),count(r.bets),
-        list('wins','half_wins','pushes'),list('half_losses','losses'),r.bets>0?signed(r.avg_ev):'—',
+        list('wins','half_wins','pushes'),list('half_losses','losses'),(r.bets>0?signed(r.avg_ev):'—')+
+          (r.selected>0&&finite(r.selected_ev)?'<small>全選 '+signed(r.selected_ev)+'</small>':''),
         r.bets>0?number(r.profit):'—',r.bets>0?evText(r.roi):'—']);
     });
     $('top-returns').innerHTML=table(columns,items,'rolling-table')+
-      '<p class="table-note">只計啟用後已封存的跨場首選，每個規則每場最多一注。預計 ROI 和淨 ROI 只計相同的已結算選項。按版本和時點分開，排除 F19。上方玩法和模型篩選只套用於下方單盤分析。各規則可重複選中同一項，不可與單盤回報相加。</p>';
+      '<p class="table-note">只計啟用後已封存的跨場首選，每個規則每場最多一注。預計 ROI 首行與淨 ROI 只計相同的已結算選項。「全選」為全部已選項目的平均預計 ROI，包含待核。按版本和時點分開，排除 F19。上方玩法和模型篩選只套用於下方單盤分析。各規則可重複選中同一項，不可與單盤回報相加。</p>';
     labelCells('top-returns',columns);
   }
   function renderLedger(f) {
@@ -1217,9 +1218,17 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     drawDirections();
     $('dir-view').querySelector('.'+line+' [data-dir="'+index+'"]')?.focus({preventScroll:true});
   };
-  function jointTotals(v,line) {
-    const grid=v?.dependency?.[line]?.joint_2d;
+  function jointTotals(v,line,fromScores=false) {
+    let grid=v?.dependency?.[line]?.joint_2d;
     const p=v?.predictions?.[line];
+    // Each under-2.5 result has just two scorelines, so the six probabilities
+    // can also be read exactly from a historical F22 line's score distribution.
+    if (fromScores && !grid && p?.CRS && p.HAD) {
+      grid=[['1:0','2:0'],['0:0','1:1'],['0:1','0:2']].map(([a,b],i)=>{
+        const under=p.CRS[a]+p.CRS[b];
+        return [under,p.HAD['HDA'[i]]-under];
+      });
+    }
     if (!Array.isArray(grid)||grid.length!==3||
       !grid.every(r=>Array.isArray(r)&&r.length===2&&r.every(x=>finite(x)&&x>=0&&x<=1))) return;
     const equal=(x,y)=>finite(y)&&Math.abs(x-y)<1e-5;
@@ -1228,15 +1237,16 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     if (roles&&sums) return {[totalKey]:grid};
   }
   function renderDirections(m,id) {
-    const totals=id==='F17';
-    directions=totals?Object.fromEntries(lines.map(l=>[l,jointTotals(m?.versions?.F17,l)])):
+    const totals=['F17','F22','F22-XI'].includes(id);
+    const historical=totals && id!=='F17' && m && !m.kickoff && !m.captured_at && !m.expires_at;
+    directions=totals?Object.fromEntries(lines.map(l=>[l,jointTotals(m?.versions?.[id],l,historical)])):
       id==='F15'&&m?.versions?.F15?.directions;
     const available=(totals?[totalKey]:Object.keys(directionPairs)).filter(k=>lines.some(l=>directions?.[l]?.[k]));
     $('directions').hidden=!available.length;
     if (!available.length) { $('dir-view').replaceChildren(); return; }
     const prior=dirPair.value, choice=dirCell.value;
-    $('dir-title').textContent=id+' 賽前聯合機率';
-    $('dir-note').textContent='每格為兩種結果同時發生的賽前機率。'+(totals?
+    $('dir-title').textContent=id+(historical?' 歷史重建 · 聯合機率':' 賽前聯合機率');
+    $('dir-note').textContent=(historical?'按同一線的全場比分分布及主客和機率計算。':'每格為兩種結果同時發生的賽前機率。')+(totals?
       '主客和與大細機率已逐線核對。按格子比較兩線和獨立乘積。':
       '按格子比較兩線，或以選單回到標示的兩格總和。獨立估算按各格所屬行、列機率相乘後加總。')+
       '差距以百分點表示。未使用本場即時賽況，不能推斷因果，也沒有組合派彩。';
@@ -1320,6 +1330,144 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     restore('path-line');
     line.onchange=()=>options(false);
     choice.onchange=draw;
+    options(true);
+  }
+  function renderRotation(m,id,live,ready) {
+    const panel=$('rotation');
+    panel.hidden=!['F22','F22-XI'].includes(id);
+    if (panel.hidden) return;
+    const xi=id==='F22-XI',model=m.versions?.[id],meta=model?.rotation;
+    $('rotation-title').textContent=id+' · '+(xi?live?'已公布正選':'歷史正選重建':'預計正選輪換');
+    $('rotation-summary').replaceChildren();
+    $('rotation-rates').replaceChildren();
+    $('rotation-detail').hidden=true;
+    const summary=$('rotation-info');
+    if (!ready) {
+      summary.textContent='正選預測暫停。必須核實有效的兩隊各 11 名正選，每隊至少 9 名能配對球員往績。';
+      return;
+    }
+    if (!meta) { summary.textContent='未有可核對的球員資料。';return; }
+    if (meta.source==='missing') {
+      summary.textContent='球員往績不足，只採用各自同線的球隊基準，不推算輪換人數。';
+      return;
+    }
+    const info=[live&&xi?'正選已核實，主隊配對 '+count(meta.home_matched)+'／11 人，客隊 '+count(meta.away_matched)+'／11 人。':
+      !live&&xi?'正選由賽後紀錄還原，以下輪換分布仍是公布前的預測。':'按公布前的球員候選估計輪換，與上一場正選比較。',
+      '球員往績來源　'+(['FPL','11footy'].includes(meta.source)?meta.source:'未核實')];
+    if (live && meta.verified===true && !['confirmed','partial'].includes(window.PitchSquadState(m)))
+      info.push('FPL 快照已過期或未能核實，暫停依賴該消息的預測。');
+    else if (meta.verified===true) {
+      info.push('有可核實的 FPL 消息'+(finite(meta.alerts)?' · 候選中 '+count(meta.alerts)+' 人有狀態提示':'')+
+        ' · 未配對 '+count(meta.unlinked)+' 人 · 未註明個別發布日 '+count(meta.undated)+' 人。');
+    } else info.push('沒有已核實傷停消息，球員健康情況未明。');
+    if (live) info.push(lines.map(l=>{
+      const news=model.dependency?.[l]?.news;
+      return lineLabels[l]+'線'+(!model.predictions?.[l]?.HAD?'暫缺':news===true?'有用傷停':news===false?'未用傷停':'傷停使用情況未明');
+    }).join(' · '));
+    summary.innerHTML=info.map(s=>'<p>'+esc(s)+'</p>').join('');
+    if (live&&xi) return;
+    const roles=['home','away'];
+    const records=roles.flatMap((role,i)=>lines.map(l=>{
+      const player=meta[l]?.[role];
+      const dist=player?.changes??(!live?meta[l]?.changes?.[i]:null);
+      const out={role,l};
+      if (!Array.isArray(dist)||dist.length!==12||!dist.every(v=>finite(v)&&v>=0&&v<=1)||
+          Math.abs(dist.reduce((a,b)=>a+b,0)-1)>1e-5||!model.predictions?.[l]?.HAD) return out;
+      const mean=dist.reduce((s,p,n)=>s+p*n,0);
+      if (finite(player?.expected_changes)&&Math.abs(mean-player.expected_changes)>1e-4) return out;
+      const anonymous=player?.anonymous??(!live?meta[l]?.unknown?.[i]:null);
+      return {...out,dist,mean,known:player?.known,anonymous:finite(anonymous)&&anonymous>=0&&anonymous<=11?anonymous:null};
+    }));
+    if (!records.some(x=>x.dist)) {
+      summary.insertAdjacentHTML('beforeend','<p>未有可核實的輪換分布。</p>');
+      return;
+    }
+    const cols=['球隊及模型',...(live?['候選人數']:[]),'預期輪換','最可能輪換','預期匿名正選'];
+    const rows=records.map(r=>{
+      const peak=r.dist&&Math.max(...r.dist);
+      const mode=r.dist?r.dist.map((p,i)=>p===peak?i:null).filter(i=>i!=null).join('／')+' 人 · '+pct(peak):'—';
+      return row((r.role==='home'?'主隊':'客隊')+' · <span class="'+r.l+'">'+lineLabels[r.l]+'</span>',
+        [...(live?[count(r.known)]:[]),number(r.mean),mode,number(r.anonymous)]);
+    });
+    $('rotation-summary').innerHTML=table(cols,rows,'rolling-table')+
+      '<p class="table-note">預期匿名正選指預計由候選名單以外或無法辨認的球員填補的名額，不等於傷停人數。未能核實的分布留空。</p>';
+    labelCells('rotation-summary',cols);
+    $('rotation-detail').hidden=false;
+    const columns=['輪換',...records.map(r=>(r.role==='home'?'主隊':'客隊')+'<br><span class="'+r.l+'">'+lineLabels[r.l]+'</span>')];
+    const cells=Array.from({length:12},(_,i)=>row(i+' 人',records.map(r=>{
+      const p=r.dist?.[i];
+      if (!finite(p)) return '—';
+      const probability=p>0&&p<.001?'&lt;0.1%':pct(p,1);
+      return '<span class="rotation-rate '+r.l+'"><i aria-hidden="true" data-measure="width:'+(p*100).toFixed(4)+'%"></i><b>'+probability+'</b></span>';
+    })));
+    $('rotation-rates').innerHTML=table(columns,cells,'rot-table')+
+      '<p class="table-note">每欄是該隊正選陣容比上一場更換 0 至 11 人的機率分布。四捨五入後總和可能略有差異。</p>';
+  }
+  function renderRotationStudy(test,id,review) {
+    const box=$('rotation-study'),line=$('rot-line'),target=$('rot-target'),scope=$('rot-scope');
+    box.hidden=!['F22','F22-XI'].includes(id)||!test.quality;
+    if (box.hidden) return;
+    const xi=id==='F22-XI';
+    box.querySelector('summary').textContent=id+' · '+(xi?'正選重建與比分':'輪換人數、正選及比分')+' · '+(review?'解封後探索':'原測試');
+    restore('rot-line');restore('rot-target');
+    const notes={had:'主客和三個結果。',over:'全場入球是否大於 2.5 球。',nll:'主客和及入球大細 2.5 的 NLL 等權平均。',
+      joint:'主客和 × 入球大細 2.5 的六格聯合機率。',exact:'按實際全場入球數配對的完整比分。',
+      calibration:'按十個機率分組比較預測和實際頻率，校準誤差愈低愈好。'};
+    function draw() {
+      if (!box.open||box.hidden) return;
+      const l=line.value,k=target.value,group=scope.value;
+      const result=test.quality?.[l],selection=test.selection?.[l]?.[group];
+      let cols=[],rows=[],note=notes[k]||'';
+      if (k==='sheets') {
+        const names={early:'F22 預計正選',no_news:'不採傷停',recent:'近期先發比例'};
+        cols=['推算方法','隊次','候選人次','Brier','正選命中率','實際輪換','預期輪換','輪換 MAE','輪換 NLL'];
+        rows=Object.entries(names).filter(([name])=>selection?.[name]?.sheets>0).map(([name,title])=>{
+          const t=selection[name];
+          return row(title,[count(t.sheets),count(t.candidates),number(t.brier,5),pct(t.hit),number(t.changes),
+            number(t.expected),number(t.mae),number(t.rotation_nll,4)],name==='early'?'outcome':'');
+        });
+        note='每場兩隊分開計。Brier 按候選人次平均。正選命中率是預測最高的 11 人中確實正選的比例。輪換 MAE 是預期人數與實際人數的平均絕對差。';
+        if (finite(selection?.early?.reserve)) note+='每隊預期匿名正選 '+number(selection.early.reserve)+' 人，實際名單中未在候選池的平均有 '+number(selection.early.missed)+' 人。';
+      } else if (result) {
+        const names={[l]:id,['no_players_'+l]:'同線球隊基準',['early_'+l]:'F22 公布前',['no_news_'+l]:'不採傷停',
+          ['f20_'+l]:'F20',['f17_'+l]:'F17'};
+        const calibration=k==='calibration',subset=group!=='all';
+        cols=calibration?['模型','場次','主客和校準誤差','大細校準誤差','預計大','實際大']:
+          ['模型','同場場數',...(subset?[]:['NLL']),id+' 減對照','差距 95% 區間'];
+        const delta=(subset?result[group]:result.contrasts)?.[k];
+        for (const [name,title] of Object.entries(names)) {
+          const t=result.metrics?.[name], d=delta?.[name];
+          const valid=finite(d?.[0])&&d[2]>0;
+          if(!t||subset&&!valid) continue;
+          const band=valid&&d[1]?.length===2&&d[1].every(finite)?d[1].map(v=>number(v,5)).join(' 至 '):'—';
+          const score=valid?(Math.abs(d[0])<.000005?'≈ 0.00000':scoreDiff(d[0],0)):'—';
+          rows.push(row(title,calibration?[count(t.n),pct(t.ece_had,2),pct(t.ece_over,2),pct(t.forecast_over,2),pct(t.actual_over,2)]:
+            [count(valid?d[2]:t.n),...(subset?[]:[number(t[k],5)]),score,band],name===l?'outcome':''));
+        }
+        if(!calibration) note+='差距只計同場，負值表示 '+id+' 的 NLL 較低，區間按賽日重抽。';
+        if(subset) note+='此子樣本只提供配對差距，不套用全體平均。';
+      }
+      if (!rows.length) return empty('rotation-report','此線及樣本未有可評分的紀錄。');
+      $('rotation-report').innerHTML=table(cols,rows,'rolling-table')+
+        '<p class="table-note">'+note+(xi?'正選由賽後還原，只在雙方各配對至少九人的子樣本比較。':'缺球員資料者沿用同線的球隊基準。')+
+        (review?'2026/27 為解封後探索，與前瞻封存分開。':'')+'</p>';
+      labelCells('rotation-report',cols);
+    }
+    function options(initial) {
+      const old=scope.value;
+      const sheets=target.querySelector('[value="sheets"]');
+      sheets.hidden=xi||!test.selection?.[line.value]?.all;
+      if (sheets.hidden&&target.value==='sheets') target.value='had';
+      const selectors={all:'全部可評樣本',covered:'有球員往績',verified:'已核實 FPL 消息'};
+      const groups=['had','joint','exact'].includes(target.value)?['all','covered','verified']:target.value==='sheets'?['all','verified']:['all'];
+      scope.innerHTML=values(groups,k=>selectors[k]);
+      if(groups.includes(old)) scope.value=old;
+      if(initial===true) restore('rot-scope');
+      scope.parentElement.hidden=groups.length===1;
+      draw();
+    }
+    line.onchange=target.onchange=options;
+    scope.onchange=box.ontoggle=draw;
     options(true);
   }
   function renderQuality(v,id) {
@@ -1496,5 +1644,5 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
   return {renderLedger,renderLineup,checkLineup,diagnose,renderJoint,renderPolicy,renderRolling,renderStress,renderNews,renderPeers,
     renderDistribution,renderDependenceScores,renderPeerScores,renderImpact,renderMix,renderTransfer,renderPool,
     renderExposure,renderPlayerScores,renderAnnual,renderDirections,renderPaths,renderQuality,renderMovement,renderStack,
-    renderExternal,renderPosterior};
+    renderExternal,renderPosterior,renderRotation,renderRotationStudy};
 };

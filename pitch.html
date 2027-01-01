@@ -8,12 +8,12 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=10">
-  <link rel="stylesheet" href="./pitch.css?v=10">
-  <script defer src="./pitch-panels.js?v=10"></script>
-  <script defer src="./pitch-gaps.js?v=10"></script>
-  <script defer src="./pitch-ui.js?v=10"></script>
-  <script defer src="./pitch-bridge.js?v=10"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=11">
+  <link rel="stylesheet" href="./pitch.css?v=11">
+  <script defer src="./pitch-panels.js?v=11"></script>
+  <script defer src="./pitch-gaps.js?v=11"></script>
+  <script defer src="./pitch-ui.js?v=11"></script>
+  <script defer src="./pitch-bridge.js?v=11"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -59,6 +59,8 @@
           <button data-offer="match" aria-pressed="true">逐場預測</button>
           <button data-offer="best" aria-pressed="false">跨場首選</button>
           <button data-offer="all" aria-pressed="false">全部盤口</button>
+          <button data-offer="same" aria-pressed="false">同場過關</button>
+          <button data-offer="multi" aria-pressed="false">多場過關</button>
         </div>
         <button class="outline" type="button" id="nearest">最近開賽</button>
       </div>
@@ -86,6 +88,36 @@
         </div>
         <p class="table-note" id="board-note"></p>
       </section>
+      <section id="same-game" class="card" aria-label="同場過關賽前估算" hidden>
+        <div class="panel-head">
+          <h2>同場過關 <small>馬會預設</small></h2>
+          <div class="actions">
+            <select id="sg-fixture" aria-label="同場過關選擇球賽"></select>
+            <select id="sg-filter" aria-label="同場過關篩選">
+              <option value="all">所有組合</option>
+              <option value="both">雙線候選</option>
+              <option value="priced">有完整雙線</option>
+              <option value="two">兩關</option>
+              <option value="three">三關</option>
+              <option value="missing">缺少預測</option>
+            </select>
+            <select id="sg-order" aria-label="同場過關排序">
+              <option value="date">開賽時間</option>
+              <option value="both">雙線較低 ROI</option>
+              <option value="odds">有賠率 ROI</option>
+              <option value="sport">無賠率 ROI</option>
+              <option value="chance">雙線較低機率</option>
+            </select>
+          </div>
+        </div>
+        <div id="sg-overview" role="status"></div>
+        <div id="sg-rows"></div>
+        <div id="sg-pages">
+          <button class="outline" id="sg-prev">上一頁</button><span id="sg-page"></span><button class="outline" id="sg-next">下一頁</button>
+        </div>
+        <p class="table-note">只供賽前單場試算，不能加入多場過關。任一關獲退款，整組退款。預計 ROI 假設比賽正常完成且票價不變，實際派彩以馬會確認為準。</p>
+      </section>
+      <section id="multi-game" aria-label="自選多場過關" hidden><div id="builder"></div></section>
       <div id="matches">
         <aside class="card" aria-label="選擇賽事">
           <div class="panel-head"><h2>賽事 <small id="count"></small></h2><select id="league" aria-label="篩選聯賽"></select></div>
@@ -158,9 +190,22 @@
           <div id="picker" aria-label="選擇玩法">
             <div id="shortcuts"></div>
             <select id="market" aria-label="全部玩法"></select>
-            <button id="all-lines" type="button" class="text" hidden>本場全部盤口 ↗</button>
+            <div id="game-links">
+              <button id="all-lines" type="button" class="text" hidden>本場全部盤口 ↗</button>
+              <button id="see-same" type="button" class="text" hidden>同場過關 ↗</button>
+              <button id="add-multi" type="button" class="text" hidden>＋ 多場過關</button>
+            </div>
           </div>
           <div id="breakdown" class="card" aria-live="polite"></div>
+          <section id="rotation" class="card" hidden>
+            <h3 id="rotation-title">正選輪換</h3>
+            <div id="rotation-info"></div>
+            <div id="rotation-summary"></div>
+            <details id="rotation-detail" class="study-panel">
+              <summary>完整輪換分布 · 0 至 11 人</summary>
+              <div id="rotation-rates"></div>
+            </details>
+          </section>
         </section>
         <div id="empty" class="card" hidden><h2>找不到賽事</h2><p>請更改聯賽，或清除搜尋條件。</p><button id="reset" class="outline">清除篩選</button></div>
       </div>
@@ -319,6 +364,22 @@
         </div>
         <div id="version-info"></div>
         <p id="period"></p>
+        <details id="rotation-study" class="study-panel" hidden>
+          <summary>F22 · 正選輪換與比分</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="rot-line">
+              <option value="odds">有賠率</option><option value="sport">無賠率</option>
+            </select></label>
+            <label>評估目標 <select id="rot-target">
+              <option value="had">主客和</option><option value="joint">主客和 × 入球大細</option>
+              <option value="exact">完整比分</option><option value="over">入球大細 2.5</option>
+              <option value="nll">主客和及大細平均</option><option value="calibration">機率校準</option>
+              <option value="sheets">正選及輪換人數</option>
+            </select></label>
+            <label>樣本 <select id="rot-scope"></select></label>
+          </div>
+          <div id="rotation-report"></div>
+        </details>
         <details id="external-study" class="study-panel" hidden>
           <summary>2026/27 主客和 · 外推 ROI、和局偏好及賽日集中風險</summary>
           <div class="filterbar">
