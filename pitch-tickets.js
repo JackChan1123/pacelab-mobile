@@ -781,8 +781,8 @@
   const versions = {F1:'F1 · 五大聯賽', F7:'F7 · 擴充聯賽'};
   const policies = {both:'雙線達標', sport:'無賠率', odds:'有賠率'};
   const formulas = {'2x1':'2 串 1','3x1':'3 串 1','3x4':'3 串 4'};
-  const stages = {pending:'待核對',settled:'已核算',void:'全票退款',unresolved:'未能核實'};
-  const results = {win:'全贏',half_win:'半贏',push:'退回本金',half_loss:'半輸',loss:'全輸',void:'退款'};
+  const stages = {pending:'待核對',review:'賽果爭議',settled:'已核算',void:'全票退款',unresolved:'未能核實'};
+  const results = {win:'全贏',half_win:'半贏',push:'退回本金',half_loss:'半輸',loss:'全輸',void:'退款',review:'賽果爭議'};
   const markets = {
     HAD:'主客和',FHA:'半場主客和',HHA:'讓球主客和',HDC:'讓球',FHH:'半場讓球',
     CRS:'波膽',FCS:'半場波膽',TTG:'總入球',HFT:'半全場',FTS:'第一隊入球',OOE:'入球單雙',
@@ -849,13 +849,17 @@
       const event = [leg.front_id,time(leg.kickoff,true)].filter(Boolean).join(' · ');
       return '<li><span class="ac-index">'+(i+1)+'</span><div><small>'+esc(event)+'</small>'+
         (teams?'<b>'+esc(teams)+'</b>':'')+'<span>'+esc(legName(leg))+'</span></div>'+
-        '<div class="ac-price"><b>'+price(leg.price)+'</b><small>'+esc(pick(results,leg.outcome,'待核對'))+'</small></div></li>';
+        '<div class="ac-price"><b>'+price(leg.price)+'</b><small'+(leg.outcome==='review'?' class="ac-review"':'')+'>'+
+        esc(pick(results,leg.outcome,'待核對'))+'</small></div></li>';
     }).join('')+'</ol>';
   }
   function mostRecent(latest,coverage,ticket,formula) {
     if (!latest) return '<div class="ac-empty">未收到已鎖定的每日預設組合。</div>';
+    const review = ticket?.status==='review'||array(ticket?.legs).some(leg=>leg.outcome==='review');
+    const status = review?'review':ticket?.status;
     const title = '<div class="ac-subhead"><h3>最近鎖定 · '+esc(latest.day)+'</h3>'+
-      (ticket?'<span class="badge">'+esc(pick(stages,ticket.status,'狀態未明'))+'</span>':'')+'</div>';
+      (ticket?'<span class="badge'+(review?' ac-review':'')+'">'+esc(pick(stages,status,'狀態未明'))+'</span>':'')+'</div>'+
+      (review?'<p class="ac-hold" role="status">有賽果爭議，整票暫停核算。所有子注和同票單注對照均不計入實績。以下機率及預計淨 ROI 沿用封存時的估算。</p>':'');
     const stamp = note('香港時間 · 預測完成 '+time(latest.generated)+'，封存確認 '+time(latest.archived_at)+'，正式鎖定 '+time(latest.registered_at)+'。');
     const flow = coverage?metrics([['總場數',count(coverage.fixtures)],['有報價',count(coverage.priced)],
       ['可估算',count(coverage.eligible)],['達標',count(coverage.candidates)],['已採用',count(coverage.selected)]],'ac-flow'):'';
@@ -867,9 +871,10 @@
         '當日未有這個過關方式的完整封存票。';
       return title+flow+'<div class="ac-empty">'+esc(reason)+'</div>'+stamp;
     }
+    const done = status==='settled'||status==='void';
     const amounts = metrics([['模擬本金',money(ticket.stake)],['最高派彩',money(ticket.max_payout)],
-      ['核算派彩',money(ticket.payout)],['核算盈虧',money(ticket.profit)]],'ac-cash');
-    const actual = ticket.status==='settled' && finite(ticket.profit) && ticket.stake>0 ?
+      ['核算派彩',done?money(ticket.payout):'—'],['核算盈虧',done?money(ticket.profit):'—']],'ac-cash');
+    const actual = status==='settled' && finite(ticket.profit) && ticket.stake>0 ?
       note('本票過關淨 ROI '+pct(ticket.profit/ticket.stake,true)+'，相同選項單注淨 ROI '+pct(ticket.singles_roi,true)+'。'):'';
     return title+flow+note('已採用場數包括此選法的所有過關方式。以下為 '+formulas[formula]+' 的賽前封存價及核對狀態。')+
       '<div class="ac-ticket"><div>'+legs(ticket)+'</div><div>'+amounts+
@@ -878,15 +883,19 @@
 
   function cumulative(all,rule,formula) {
     if (!all.length) return '';
-    const headers = ['方式','鎖定票數','待核','已結算','單注淨 ROI','過關淨 ROI','回報差','盈利票率','全失票率'];
+    const headers = ['方式','鎖定票數','待核','爭議','已結算','單注淨 ROI','過關淨 ROI','回報差','盈利票率','全失票率'];
+    function reconciled(q) {
+      const values = [q.pending,q.review??0,q.bets,q.void,q.unresolved];
+      return values.every(n=>Number.isInteger(n)&&n>=0)&&values.reduce((a,b)=>a+b,0)===q.selected;
+    }
     const rows = Object.entries(formulas).map(([k,name])=>{
       const row = all.find(x=>x.formula===k);
       if (!row) return '';
-      const n = row.bets>0;
-      const values = [count(row.selected),count(row.pending),count(row.bets),n?pct(row.singles_roi,true):'—',
+      const n = row.bets>0 && reconciled(row);
+      const values = [count(row.selected),count(row.pending),count(row.review),count(row.bets),n?pct(row.singles_roi,true):'—',
         n?pct(row.roi,true):'—',n?points(row.delta):'—',n?pct(row.hit):'—',n?pct(row.wipeout):'—'];
       return '<tr'+(formula===k?' class="outcome"':'')+'><th scope="row">'+name+'</th>'+
-        values.map((v,i)=>'<td data-label="'+headers[i+1]+'">'+esc(v)+'</td>').join('')+'</tr>';
+        values.map((v,i)=>'<td data-label="'+headers[i+1]+'"'+(i===2&&row.review>0?' class="ac-review"':'')+'>'+esc(v)+'</td>').join('')+'</tr>';
     }).join('');
     const selected = all.find(q=>q.formula===formula);
     let detail = '';
@@ -895,7 +904,8 @@
       detail = '<h4>'+formulas[formula]+' · 結算明細</h4>'+
         note('共 '+count(q.days)+' 日，場次不足 '+count(q.insufficient)+' 日，超派彩上限 '+count(q.capped)+
           ' 日，全票退款 '+count(q.void)+' 票，未能核實 '+count(q.unresolved)+' 票。')+
-        (q.bets>0?'<div class="ac-audit">'+metrics([['結算票數',count(q.bets)],['計入子注',count(q.subbets)],
+        (!reconciled(q)?note('票數未能對上，暫不顯示回報及比率。'):
+          q.bets>0?'<div class="ac-audit">'+metrics([['結算票數',count(q.bets)],['計入子注',count(q.subbets)],
           ['累計本金',money(q.stake)],['累計盈虧',money(q.profit)]],'ac-cash')+
           probabilities(q.models,'已結算組合在鎖定時的平均預測',rule)+'</div>'+
           note('上列預測是同一批已結算模擬票在鎖定時的平均估算。場次間假設獨立，樣本少時實績可大幅波動。'):
@@ -903,6 +913,8 @@
     }
     return '<div class="ac-history"><h3>累計核算 · 相同選項單注對照</h3>'+
       note('每種方式每日最多一票。各行可能重複使用同一場比賽，請勿相加。回報差為過關減相同選項逐場單注的淨 ROI。')+
+      note('盈虧、ROI、盈利及全失票率只計已結算票。待核與爭議分開列出，均不計入分母。'+
+        (all.some(q=>q.review==null)?'舊資料未分列爭議票，以「—」表示。':''))+
       '<div class="tablewrap ac-table" tabindex="0" role="region" aria-label="累計過關表現"><table><thead><tr>'+
       headers.map(k=>'<th scope="col">'+k+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+detail+'</div>';
   }
@@ -913,7 +925,7 @@
       note('香港時間每日凌晨零時至上午 11 時前，只鎖定首份已確認封存的有效完整批次。賽事由當日中午 12 時起，至翌日中午 12 時前開賽。鎖定後不會按新價格更換。')+
       note('F1 與 F7 分開。每場最多取一項，每項及整票預計淨回報均須達 '+pct(summary?.threshold??0.05)+'。先按全贏機率，再按預計淨回報排序。雙線達標須兩邊都過門檻，排序時兩項指標各取較低值。兩關取首兩場，三關取首三場。多盤篩選可能高估回報。')+
       note('每注 '+unit+'，3 串 4 包括三組 2 串 1 及一組 3 串 1。跨場預測假設各場獨立。盈利指派彩高於本金，全失指零派彩。馬會掛牌價未經受注或成交核證。')+
-      note('退款一關按 1 倍，半贏及半輸按分注核算，每個子注派彩四捨五入至一角再相加。末關開賽後七日仍欠賽果會列為未能核實。只計完整結算票，全票退款、待核對及未能核實均不計入 ROI。')+
+      note('退款一關按 1 倍，半贏及半輸按分注核算，每個子注派彩四捨五入至一角再相加。末關開賽後七日仍欠賽果會列為未能核實。若任何一關有爭議，整票優先列為爭議。全票退款、待核對、爭議及未能核實均不計入 ROI。')+
       (summary?.first_registered_at?note('首次封存確認 '+time(summary.first_archived_at)+'，首次正式鎖定 '+time(summary.first_registered_at)+'（香港時間）。'):'')+
       '</details>';
   }
