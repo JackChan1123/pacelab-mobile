@@ -8,12 +8,12 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=7">
-  <link rel="stylesheet" href="./pitch.css?v=7">
-  <script defer src="./pitch-panels.js?v=7"></script>
-  <script defer src="./pitch-gaps.js?v=7"></script>
-  <script defer src="./pitch-ui.js?v=7"></script>
-  <script defer src="./pitch-bridge.js?v=7"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=8">
+  <link rel="stylesheet" href="./pitch.css?v=8">
+  <script defer src="./pitch-panels.js?v=8"></script>
+  <script defer src="./pitch-gaps.js?v=8"></script>
+  <script defer src="./pitch-ui.js?v=8"></script>
+  <script defer src="./pitch-bridge.js?v=8"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -91,6 +91,10 @@
             <button id="squad-toggle" class="outline" aria-expanded="false" aria-controls="squad">陣容與傷停</button>
           </div>
           <div class="card" id="news-state" hidden></div>
+          <div id="cross-form" hidden>
+            <strong>低信心 · 同級聯賽估計，假設中立場</strong>
+            <p>跨賽事往績只供試驗。即使有正估算回報，也未證實能獲利。<a href="https://sportscore.com/" target="_blank" rel="noopener noreferrer">Powered by SportScore</a></p>
+          </div>
           <section class="card" id="impact-state" hidden aria-label="球員資料與主客和變動"></section>
           <section class="card" id="exposure" hidden aria-label="英超預計上陣時間">
             <h3>F14 · 英超預計上陣時間</h3>
@@ -228,6 +232,29 @@
           <summary>近期封存與核算進度</summary>
           <div id="recent-list"></div>
         </details>
+        <section id="movement" hidden aria-label="足智彩賽前價差">
+          <div class="panel-head">
+            <h3>賽前價差 · 早段對 T5 <small id="move-time"></small></h3>
+            <div id="move-controls" class="filterbar">
+              <label>版本 <select id="move-version"></select></label>
+              <label>早段 <select id="move-window"></select></label>
+              <label>研究線 <select id="move-line"></select></label>
+              <label>玩法 <select id="move-market"></select></label>
+            </div>
+          </div>
+          <p class="table-note">T5 是開賽前五分鐘截點當時仍有效的封存報價，並非收市價或成交紀錄。此區另選比較時點，毋須等待賽果。</p>
+          <div id="move-summary"></div>
+          <h4>固定早段選項 · 只換報價</h4>
+          <div id="move-fixed"></div>
+          <p class="table-note">每場取早段估算淨回報最高的一項，另列達選注門檻的子集。換價估算仍用早段機率，沿用相同選項。對數價差為 ln（早價 ÷ T5 價），正值代表早價較高。去水機率差為 T5 減早段，以百分點計。</p>
+          <h4>重新選項 · 分開比較換價與更新預測</h4>
+          <div id="move-switch"></div>
+          <p class="table-note">兩行均與早段實際試算比較。第一行保留早段預測和門檻，換成 T5 價後再選。第二行按 T5 的預測、門檻和報價重新選項。缺預測時不作觀望處理，兩行可比較場數可能不同。此處所有估算均未計入賽果或已實現損益。</p>
+          <details id="move-audit">
+            <summary>價差配對、擷取時間及缺漏原因</summary>
+            <div id="move-details"></div>
+          </details>
+        </section>
       </section>
       <section id="research" class="card" aria-label="模型回測">
         <div class="panel-head">
@@ -341,6 +368,22 @@
             </select></label>
           </div>
           <div id="quality-report"></div>
+        </details>
+        <details id="stack-study" hidden>
+          <summary>F18 主客和組合 · 五季逐年重訓</summary>
+          <div class="filterbar">
+            <label>研究線 <select id="stack-line">
+              <option value="odds">有賠率</option><option value="sport">無賠率</option>
+            </select></label>
+            <label>範圍 <select id="stack-sample">
+              <option value="all">全部可評預測</option><option value="priced">有報價的場次</option>
+            </select></label>
+            <label>同場對照 <select id="stack-base">
+              <option value="f8">F8</option><option value="f4">F4</option><option value="f9">F9</option>
+              <option value="average">三版等權平均</option>
+            </select></label>
+          </div>
+          <div id="stack-report"></div>
         </details>
         <details id="calibration" hidden>
           <summary>主客和 · 預測機率與實際比例</summary>

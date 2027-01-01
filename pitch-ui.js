@@ -103,7 +103,8 @@
     const subset=isExtra?{versions}:{...updated,versions};
     const ledger=raw.forward, byVersion=g=>belongs(g.version);
     const groups=ledger?.groups?.filter(byVersion);
-    const forward=groups?.length?{...ledger,groups,recent:ledger.recent?.filter(byVersion)}:
+    const movement=ledger?.movement?{...ledger.movement,groups:(ledger.movement.groups||[]).filter(byVersion)}:null;
+    const forward=groups?.length?{...ledger,groups,recent:ledger.recent?.filter(byVersion),movement}:
       (isExtra||ledger?.groups?.length)?null:ledger;
     const now=Date.now(), phase=m=>!live(m)?2:Date.parse(m.kickoff)<now?1:0;
     const when=m=>Date.parse(m.kickoff||m.date)||0;
@@ -344,6 +345,7 @@
     const searchIndex = matches.map(m => searchKey([m.home,m.away,m.home_ch,m.away_ch,m.front_id,m.league,leagueName(m.league),m.date,
       m.tournament_ch,finite(Date.parse(m.kickoff))?hkTime(m.kickoff):'',editionOf(m)].join(' ')));
     const hasQuote=m=>m.quoted??!!(Object.keys(m.prices||{}).length||m.asian?.prices||Object.keys(m.splits||{}).length);
+    const crossTrial=m=>other(m)&&!!m.source?.includes('跨賽事');
     const stale = m => {
       if (!live(m)) return false;
       const [capture,deadline,kickoff] = [m.captured_at,m.expires_at,m.kickoff].map(x=>Date.parse(x));
@@ -578,6 +580,7 @@
         !supported.length?'這個版本未有本場此玩法的預測，可切換版本查看。':
         liveId.endsWith('-XI')&&!live(m)?'歷史正選於賽後還原，沒有公布時間，只供研究。':
         liveId==='F6'&&!live(m)?'英超 FPL 歷史快照回放，與足智彩賽前封存分開。':fixtureVersion.title || liveId;
+      $('cross-form').hidden=!(liveId==='F19'&&crossTrial(m));
       if (liveId==='F19') {
         const c=m.form_counts;
         $('version-note').textContent=trial.title+(c?' · 主隊 '+count(c.home_games)+' 場，客隊 '+count(c.away_games)+' 場，聯賽 '+count(c.league_games)+' 場':'')+
@@ -640,7 +643,9 @@
       const cards = lines.map((line,i)=>{
         const k = leaders[i];
         const bet = pick(line);
-        const advice = !hasPrices ? '報價未齊，暫不試算' : bet != null ? `試算候選　${name(bet)} @ ${number(prices[bet])}　${evText(ev(line,bet))}` : '觀望　估算回報未達 +5%';
+        const lowConfidence=liveId==='F19'&&crossTrial(m);
+        const advice = !hasPrices ? '報價未齊，暫不試算' : bet != null ?
+          (lowConfidence?'低信心試算　':'試算候選　')+`${name(bet)} @ ${number(prices[bet])}　${lowConfidence?signed(ev(line,bet)):evText(ev(line,bet))}` : '觀望　估算回報未達 +5%';
         return `<article class="${line}"><p>${esc(activeName(line))}</p>${k!=null ?
           `<div><b>${name(k)}</b><strong>${pct(p[line][k])}</strong></div><small>${advice}</small>` :
           '<div><b>暫缺</b></div><small>'+(liveId==='F19'&&line==='sport'?'暫缺足夠賽前往績':'此線沒有完整預測')+'</small>'}</article>`;
@@ -742,8 +747,8 @@
       }
       const rows = shortlist.map(({i,marketLabel,outcome,quote,paired},n)=>{
         const m = matches[i];
-        return row(`<button class="text" data-idea="${n}">${esc(teamName(m,'home'))} 對 ${esc(teamName(m,'away'))} ↗</button><small>${combined?editionOf(m)+' · ':''}${esc(m.date)}　${esc(m.source)}</small>`,
-          [esc(marketLabel),esc(outcome),number(quote),...paired.map(evText)]);
+        return row(`<button class="text" data-idea="${n}">${esc(teamName(m,'home'))} 對 ${esc(teamName(m,'away'))} ↗</button><small>${combined?editionOf(m)+' · ':''}${crossTrial(m)?'低信心試算 · ':''}${esc(m.date)}　${esc(m.source)}</small>`,
+          [esc(marketLabel),esc(outcome),number(quote),...paired.map(x=>crossTrial(m)?signed(x):evText(x))]);
       });
       const warning = selected&&!combined ? historicalReturns(selected) : '<p class="prior">按模型估算排序。高賠率選項對機率偏差尤其敏感。</p>';
       $('shortlist').innerHTML = warning+table(['球隊及報價來源','玩法','選項','報價','有賠率估算','無賠率估算'],rows,'candidates')+note;
@@ -810,6 +815,7 @@
     }
     $('cal-model').onchange = calibrate;
     panels.renderLedger(data.forward);
+    panels.renderMovement(data.forward?.movement);
     panels.diagnose();
     panels.renderPolicy(test,testId);
     panels.renderRolling();
@@ -823,6 +829,7 @@
     panels.renderPlayerScores(test,testId);
     panels.renderPaths(test,testId);
     panels.renderQuality(test,testId);
+    panels.renderStack(test,testId);
     function compareEditions(k) {
       const rows=[];
       const sizes=lines.map(line=>metrics.find(r=>r.market===k && r.model===line)?.n);

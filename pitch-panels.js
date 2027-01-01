@@ -142,6 +142,74 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     setWindow(true);
   }
 
+  function renderMovement(movement) {
+    const horizons=['first','t60','t15'];
+    const groups=movement?.target==='t5'&&Array.isArray(movement.groups)?movement.groups.filter(r=>
+      r?.version && horizons.includes(r.horizon) && lines.includes(r.line) && r.market && r.n>0):[];
+    $('movement').hidden=!groups.length;
+    if (!groups.length) return;
+    const version=$('move-version'),early=$('move-window'),model=$('move-line'),mk=$('move-market');
+    const reasons={no_slot:'沒有該時點的封存',archive:'未能讀取封存',identity:'賽事資料不一致',
+      reference:'封存資料不符',expired:'未符合時效',unquoted:'報價不完整',threshold:'缺少門檻',
+      no_forecast:'未有有效預測',not_later:'時序不符或使用同一快照',invalid:'記錄未能核實'};
+    const missed=items=>Object.entries(items||{}).filter(([,n])=>n>0).map(([k,n])=>(reasons[k]||k)+' '+count(n)+' 場').join('、');
+    const decimal=x=>finite(x)?(x>0?'+':'')+number(x,5):'—';
+    const pp=x=>finite(x)?(x>0?'+':'')+number(100*x,2):'—';
+    const choose=(el,keys,label,initial)=>{
+      const previous=el.value;
+      el.innerHTML=values(keys,label);
+      if (keys.includes(previous)) el.value=previous;
+      if (initial) restore(el.id);
+    };
+    const paint=(id,columns,records)=>{
+      $(id).innerHTML=table(columns,records,'gap-table');
+      for (const td of $(id).querySelectorAll('tbody td')) td.dataset.label=columns[td.cellIndex];
+    };
+    $('move-time').textContent='截至 '+time(movement.asof);
+    function draw() {
+      const r=groups.find(g=>g.version===version.value&&g.horizon===early.value&&g.line===model.value&&g.market===mk.value);
+      if (!r) return;
+      const ratio=(a,b)=>count(a)+' / '+count(b);
+      const sample=(n,selected)=>n>0?count(selected)+' 場達標':'缺少有效預測';
+      $('move-summary').innerHTML=stats([
+        ['兩次預測均可核對',ratio(r.paired,r.n),'配對率 '+pct(r.coverage,1)],
+        ['早段有預測',count(r.early)+' 場',sample(r.early,r.early_selected)],
+        ['T5 有預測',count(r.late)+' 場',sample(r.late,r.late_selected)],
+        ['早段達標可換價',r.early_selected?ratio(r.fixed?.n,r.early_selected):'—',r.early_selected?'覆蓋率 '+pct(r.selected_coverage,1):r.early?'早段沒有選注':'缺少早段預測']
+      ]);
+      const sets=[['每場最高估算',r.top],['僅早段達標',r.fixed]];
+      const fixed=sets.map(([label,q])=>row(label,[count(q?.n),...['higher','equal','lower'].map(k=>q?.n?count(q[k]):'—'),
+        decimal(q?.log_price),pp(q?.fair_delta),signed(q?.early_ev,2),signed(q?.fixed_ev,2)]));
+      paint('move-fixed',['早段選項','場次','早價較高','同價','早價較低','平均對數價差','去水機率差','原估算','換價估算'],fixed);
+      const choices=[['早段預測 × T5 價',r.repriced],['T5 預測 × T5 價',r.reselected]];
+      const compare=choices.map(([label,q])=>row(label,[count(q?.n),...['kept','switched','dropped','added','neither']
+        .map(k=>q?.n?count(q[k]):'—')]));
+      paint('move-switch',['重選方式','可比較場次','同選','改選','退出','新增','兩次均觀望'],compare);
+      const counts=[['早段',r.early_missing],['T5',r.late_missing],['配對',r.invalid_pairs]]
+        .map(([title,items])=>missed(items)?title+' · '+missed(items):'').filter(Boolean);
+      const explain=counts.length?counts.join('。')+'。':'兩個時點均沒有已記錄的缺漏。';
+      if (!r.top?.n) $('move-fixed').innerHTML='<p class="diagnosis-copy">'+esc(explain)+'這組未有可比較的早價與 T5 價。</p>';
+      const details=sets.map(([label,q])=>row(label,[count(q?.n),number(q?.gap_minutes),number(q?.late_minutes),
+        decimal(q?.fair_log),signed(q?.fair_edge,2)]));
+      paint('move-details',['早段選項','場次','兩次相隔（分鐘）','T5 擷取距開賽（分鐘）','去水對數差','以 T5 機率估算早價'],details);
+      $('move-details').innerHTML='<p class="table-note">'+esc(explain)+'</p>'+$('move-details').innerHTML+
+        '<p class="table-note">時差採用實際擷取時間的平均值。兩次均按各自的報價倒數歸一。去水對數差為 ln（T5 去水機率 ÷ 早段去水機率）。早價乘 T5 去水機率減一只供比較。含走盤或半注的盤口不計這些去水項目。</p>';
+    }
+    function options(initial=false) {
+      let rows=groups.filter(r=>r.version===version.value);
+      choose(early,horizons.filter(k=>rows.some(r=>r.horizon===k)),windowName,initial);
+      rows=rows.filter(r=>r.horizon===early.value);
+      choose(model,lines.filter(k=>rows.some(r=>r.line===k)),k=>lineLabels[k],initial);
+      rows=rows.filter(r=>r.line===model.value);
+      choose(mk,unique(rows.map(r=>r.market)).sort((a,b)=>Number(b==='HAD')-Number(a==='HAD')),marketName,initial);
+      draw();
+    }
+    choose(version,unique(groups.map(r=>r.version)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})),k=>k,true);
+    version.onchange=early.onchange=model.onchange=()=>options();
+    mk.onchange=draw;
+    options(true);
+  }
+
   const news = {injured:'受傷',suspended:'停賽',doubtful:'上陣成疑',unavailable:'未能上陣'};
   const positions = {GK:'門將',G:'門將',DF:'後衛',D:'後衛',MF:'中場',M:'中場',FW:'前鋒',F:'前鋒'};
   const squadState = window.PitchSquadState;
@@ -1134,6 +1202,38 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
     line.onchange=target.onchange=draw;
     draw();
   }
+  function renderStack(v,id) {
+    const el=$('stack-study'),line=$('stack-line'),sample=$('stack-sample'),base=$('stack-base');
+    el.hidden=id!=='F18'||!v.annual_stack;
+    if (el.hidden) return;
+    for (const key of ['stack-line','stack-sample','stack-base']) restore(key);
+    function draw() {
+      const blocks=v.annual_stack[line.value], priced=sample.value==='priced', compare=base.value;
+      if (!blocks) return empty('stack-report','未有這條線的逐年比較。');
+      const ref=base.selectedOptions[0].textContent;
+      const columns=['球季','場次','F18 NLL',ref+' NLL',priced?'差距':'差距 ／ 95% 區間',
+        'F18 Brier','首選命中',...(priced?['F18 ROI',ref+' ROI']:[])];
+      const result=r=>r?.bets>0?(r.bets===1?signed(r.roi):evText(r.roi))+'<small>'+count(r.bets)+' 注</small>':'—';
+      const rows=Object.entries(blocks).filter(([k])=>k==='all'||/^20\d\d$/.test(k)).map(([season,record])=>{
+        const report=priced?record.priced:record,a=report?.f18,b=report?.[compare],d=record.delta?.[compare];
+        const matched=a?.n>0&&a.n===b?.n;
+        const diff=matched?scoreDiff(a.nll,b.nll):'—';
+        const ci=!priced && matched && d?.[2]===a.n&&d[1]?.length===2?'<small>'+d[1].map(x=>number(x,5)).join(' 至 ')+'</small>':'';
+        const title=season==='all'?'五季合計':season+'/'+String((Number(season)+1)%100).padStart(2,'0');
+        return row(title,[count(a?.n),number(a?.nll,5),number(b?.nll,5),diff+ci,
+          number(a?.brier,5),pct(a?.top1),...(priced?[result(a),result(b)]:[])],season==='all'?'outcome':'');
+      });
+      const caution=priced&&blocks.all?.priced?.f18?.bets===1?
+        '<p class="table-note"><strong>五季只有一注達標。</strong> 回報由單場賽果決定，無法據此判斷能否持續盈利。</p>':'';
+      $('stack-report').innerHTML=caution+table(columns,rows,'rolling-table')+
+        '<p class="table-note">F18 每季用此前至少三季的同線樣本外預測重訓，組合 F4、F8 和 F9。有賠率線只含多莊家資料齊備的場次。差距為同場 F18 減'+esc(ref)+' 的 NLL，負值代表 F18 的誤差較低。'+
+        (priced?'只計可配對的海外原價，每注一單位，沒有試算時 ROI 留空。':'按日期重抽得出 95% 區間。要比較回報請切換至「有報價的場次」。')+
+        '各季與固定模型的測試期有重疊，不能合計。這些成績與足智彩前瞻核算分開。</p>';
+      for (const td of $('stack-report').querySelectorAll('tbody td')) td.dataset.label=columns[td.cellIndex];
+    }
+    line.onchange=sample.onchange=base.onchange=draw;
+    draw();
+  }
   function renderDistribution(match,id) {
     const model=match?.versions?.[id];
     const visible=!!model?.dependency && ['F8','F10','F15','F16'].includes(id);
@@ -1231,5 +1331,5 @@ window.PitchPanels = function({$, data, research, esc, pct, count, signed, finit
   };
   return {renderLedger,renderLineup,checkLineup,diagnose,renderJoint,renderPolicy,renderRolling,renderStress,renderNews,renderPeers,
     renderDistribution,renderDependenceScores,renderPeerScores,renderImpact,renderMix,renderTransfer,renderPool,
-    renderExposure,renderPlayerScores,renderAnnual,renderDirections,renderPaths,renderQuality};
+    renderExposure,renderPlayerScores,renderAnnual,renderDirections,renderPaths,renderQuality,renderMovement,renderStack};
 };
