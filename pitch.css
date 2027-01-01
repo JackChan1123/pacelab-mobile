@@ -862,7 +862,7 @@ footer a{color:var(--blue-deep)}
 #sg-pages button:disabled{opacity:.5}
 #same-game .table-note{padding:11px var(--pad);margin:0;line-height:1.65}
 #sg-archive{border-top:1px solid var(--line);padding:12px var(--pad);font-size:13px;line-height:1.7;color:var(--muted)}
-#sg-archive summary{font-size:14px;font-weight:600;cursor:pointer;color:var(--ink)}
+#sg-archive > summary{font-size:14px;font-weight:600;cursor:pointer;color:var(--ink)}
 #sg-archive .actions,#sg-results p{margin-block:10px}
 #sg-archive select{max-width:100%;min-height:38px}
 .sg-scorecards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:10px}
@@ -937,6 +937,7 @@ footer a{color:var(--blue-deep)}
 .ags-tools>*{width:100%}
 .ags-overview{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 16px;align-items:baseline;padding:12px var(--pad);background:var(--hover);border-block:1px solid var(--line);font-size:12.5px}
 .ags-overview strong{font-size:15px;color:var(--ink)}
+.ags-gap{margin:0;padding:8px var(--pad);border-bottom:1px solid var(--line);color:var(--ink);font-size:12px}
 .ags-shell summary{display:list-item;cursor:pointer;min-height:32px;padding-block:6px;color:var(--muted)}
 .ags-shell summary:hover,.ags-shell details[open]>summary{color:var(--blue-deep)}
 .ags-shell summary:focus-visible{outline:2px solid var(--blue);outline-offset:1px;border-radius:4px}
@@ -1804,6 +1805,51 @@ button.gr-strip:is(:hover,[aria-pressed=true]) {background:var(--pale)}
 @media(max-width:370px) {
   .es41 summary .count {display:block;margin:3px 0 0 16px}
   .es41 .filterbar {grid-template-columns:minmax(0,1fr)}
+}
+
+#sg-history{margin-top:18px;padding-top:12px;border-top:1px solid var(--edge);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#sg-history :is(b,strong,h3,h4){color:var(--ink)}
+#sg-history h3{font-size:16px}
+#sg-history h4{font-size:14px;line-height:1.55;margin:4px 0}
+#sg-history h4 span{color:var(--blue-deep);white-space:nowrap;font-size:12px;margin-left:8px}
+#sg-history p{margin:5px 0}
+#sg-history small{font-size:12px;color:var(--muted);font-weight:450}
+#sg-history select{min-height:40px;min-width:0;text-overflow:ellipsis}
+.sgh-top,.sgh-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px}
+.sgh-top:first-child{justify-content:space-between}
+.sgh-top:first-child select{max-width:min(100%,480px)}
+.sgh-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.sgh-totals>div{display:grid;background:var(--control);border-radius:9px;padding:10px 12px;align-content:start}
+#sg-history b.odds{color:var(--odds)}
+#sg-history :is(b.sport,.sgh-win){color:var(--sport)}
+#sg-history :is(.sgh-loss,.sgh-review){color:#ac4338}
+[data-theme=dark] #sg-history :is(.sgh-loss,.sgh-review){color:var(--neg)}
+#sg-history .sgh-time summary{font-weight:500;font-size:12px;color:var(--blue-deep);padding-block:5px}
+.sgh-count span{white-space:nowrap}
+.sgh-list{margin-top:10px}
+.sgh-list article{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(310px,1.2fr) minmax(210px,.75fr);gap:14px;border-top:1px solid var(--line);padding:13px 0}
+.sgh-line{display:grid;grid-template-columns:1fr .9fr 1.1fr .85fr;align-items:baseline;text-align:right}
+.sgh-line:first-child{font-size:12px}
+.sgh-line b,.sgh-line span:first-child{text-align:left}
+.sgh-line small{grid-column:1/-1}
+.sgh-paid{display:grid;text-align:right}
+.sgh-pages{justify-content:center;gap:16px}
+.sgh-pages button{min-height:40px}
+@container(max-width:790px){
+ .sgh-list article{grid-template-columns:minmax(0,1fr) minmax(255px,1fr)}
+ .sgh-paid{grid-column:1/-1;display:flex;text-align:left;align-items:baseline;gap:3px 12px;flex-wrap:wrap}
+ .sgh-totals{grid-template-columns:minmax(0,1fr)}
+ .sgh-totals>div{grid-template-columns:80px 120px minmax(0,1fr)}
+ .sgh-totals strong{text-align:right}
+}
+@container(max-width:550px){
+ .sgh-list article{grid-template-columns:minmax(0,1fr);gap:8px}
+ .sgh-line{gap:0 4px;font-size:12px}
+ .sgh-detail{padding:7px;background:var(--control);border-radius:8px}
+ .sgh-name span{font-size:12px}
+ .sgh-totals>div{grid-template-columns:1fr auto;gap:2px 12px;padding:8px 10px}
+ .sgh-totals strong{grid-column:1/-1;text-align:left}
+ .sgh-top:first-child select{width:100%;max-width:100%}
 }
 
 .tl-study{margin-block:var(--gap);padding:0;font-variant-numeric:tabular-nums;line-height:1.65;font-size:13px;overflow-wrap:anywhere;color:var(--body)}

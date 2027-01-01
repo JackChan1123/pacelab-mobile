@@ -282,7 +282,7 @@
       body+'<p>香港時間 '+hk(m.same_game.captured_at)+' 擷取 · 最遲 '+hk(m.same_game.expires_at)+' 失效。'+
       (row.half?'預計 ROI ＝ 全中率 × 馬會組合賠率 − 1。':'每 $10 欄為模型平均淨盈虧。')+'</p></details></article>';
   }
-  function archive(rows,settings) {
+  function archive(rows,settings,history) {
     const pane=$('sg-archive'),version=$('sg-version'),cut=$('sg-window'),box=$('sg-results');
     if(!pane||!version||!cut||!box) return ()=>({});
     const titles={'SG1-F1':'主要聯賽 · F1','SG1-F7':'擴充聯賽 · F7',
@@ -295,12 +295,16 @@
       node.innerHTML=Object.keys(map).filter(k=>values.has(k)).map(k=>opt(k,map[k])).join('');
       if(values.has(preferred)) node.value=preferred;
     };
-    menu(version,titles,new Set(rows.map(r=>r.model)),settings.version);
+    const preferred=!settings.version&&root.PitchSGHistory?.first(history,rows);
+    menu(version,titles,new Set(rows.map(r=>r.model)),settings.version||preferred?.model);
+    let detail;
     pane.open=!!settings.expanded;
     pane.querySelector('.actions').hidden=!version.value;
     const fmt=x=>Number.isFinite(x)?x.toFixed(4):'—';
     function render(){
       const r=rows.find(x=>x.model===version.value&&x.horizon===cut.value);
+      detail=root.PitchSGHistory?.mount($('sg-history'),history,{
+        model:r?.model,cut:r?.horizon,saved:detail?.save()||settings.history});
       if(!r) {box.innerHTML='<p>此範圍尚未有符合時點的賽前封存。</p>';return;}
       const player=['F26-F1','F27-F1','F36-F1'].includes(r.model),binary=['F33-F1','F33-F7','F34-F7'].includes(r.model);
       const observe=player||binary||r.model==='SG1-F19';
@@ -332,12 +336,12 @@
     }
     version.onchange=()=>options(cut.value);
     cut.onchange=render;
-    options(settings.cut);
-    return ()=>({version:version.value,cut:cut.value,expanded:pane.open});
+    options(settings.cut||preferred?.horizon);
+    return ()=>({version:version.value,cut:cut.value,expanded:pane.open,history:detail?.save()});
   }
-  function create(matches,open,settings={},history=[]) {
+  function create(matches,open,settings={},history=[],events) {
     const fixture=$('sg-fixture'),filter=$('sg-filter'),sort=$('sg-order'),model=$('sg-model');
-    const review=archive(history,settings);
+    const review=archive(history,settings,events);
     const list=$('sg-rows'), today=()=>Date.now();
     const games=matches.filter(m=>m.same_game?.offers?.length && Number.isFinite(date(m.kickoff)))
       .sort((a,b)=>date(a.kickoff)-date(b.kickoff));
@@ -490,7 +494,8 @@
     if (!(start<=captured&&captured<=now&&now<stop&&expires<=end&&expires<=kick&&expires<=start+ttl)) return null;
     const proof=instant(r.evidence?.captured_at),until=instant(r.evidence?.expires_at);
     const covered=['E0','英超'].includes(m.league)&&m.scope!=='other'&&m.group!=='extended';
-    return {captured,expires,stop,evidence:covered&&captured<=proof&&proof<=now&&now<until&&until<=expires,proof,until};
+    return {captured,expires,stop,evidence:covered&&captured<=proof&&proof<=now&&now<until&&until<=expires,
+      expired:covered&&captured<=proof&&proof<until&&until<=now,proof,until};
   }
   function player(m,o,version,c) {
     if (!c||!identity(o)||!(instant(o.updated_at)<=c.captured&&instant(o.expires_at)===c.expires)||
@@ -526,12 +531,21 @@
       '<span>不同訓練的標準差　入球 '+pct(x.win_std)+' · 退款 '+pct(x.refund_std)+
       ' · 出場後入球 '+pct(x.conditional_std)+'</span></div>';
   }
+  function missingInfo(m,c) {
+    if(c.evidence) return '';
+    if(!['E0','英超'].includes(m.league)) return '這個聯賽尚未有球員入球模型。';
+    if(m.ags?.gap==='expired') return '球員名單或賽程的核實資料已過 15 分鐘時限。';
+    if(c.expired) return '這次球員身分核實已過期。';
+    if(m.ags?.gap==='clock') return '未能核對英超名單或賽程的資料時間。';
+    if(m.ags?.gap==='fixture') return '未能核對英超本輪賽程及球隊。';
+    return '暫無有效球員資料。';
+  }
   function card(row,format,expanded,index) {
     const {o,m,version,clock:c}=row;
     const has=row.sport||row.odds;
     const evidence=c.evidence?'球員資料於 '+format(m.ags.evidence.captured_at)+' 核實，最遲 '+
       format(new Date(Math.min(c.until,c.stop)).toISOString())+' 失效。':
-      '暫無有效球員資料，只顯示仍然有效的馬會報價。';
+      missingInfo(m,c)+'只顯示仍然有效的馬會報價。';
     return '<article class="ags-player">'+
       '<div class="ags-person"><strong>'+esc(o.name_ch||o.name_en)+'</strong>'+
       (o.name_ch?'<span lang="en">'+esc(o.name_en)+'</span>':'')+
@@ -724,7 +738,8 @@
         const heading=previous&&previous.m===m&&previous.o.side===o.side?'':'<div class="ags-club">'+
           '<span><b>'+(o.side==='H'?'主隊':'客隊')+'</b> '+esc(o.side==='H'?home(m):away(m))+'</span>'+
           '<span>'+esc(m.front_id)+' · '+format(m.kickoff)+' HKT</span>'+
-          '<button type="button" class="text" data-game="'+esc(id(m))+'">'+esc(name(m))+' ↗</button></div>';
+          '<button type="button" class="text" data-game="'+esc(id(m))+'">'+esc(name(m))+' ↗</button></div>'+
+          (!row.clock.evidence?'<p class="ags-gap">'+missingInfo(m,row.clock)+'保留報價，暫停機率與回報試算。</p>':'');
         previous=row;
         return heading+card(row,format,details.has(row.key),addPlayer?index:null);
       }).join('')||'<p class="blank">'+(rows.length||search.value||team.value!=='all'?

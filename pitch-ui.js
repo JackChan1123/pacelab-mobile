@@ -1580,7 +1580,8 @@
       $('detail').scrollIntoView({block:'start'});
     }
     const same=window.PitchSameGame.create(matches,openFromMarket,saved?.same,
-      (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target));
+      (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target),
+      data.forward?.sg_history);
     const scorers=window.PitchScorers({root:$('scorers'),matches,pending,stale,hkTime,teamName,
       forward:combined||target==='main'?data.forward?.ags||[]:[],open:openFromMarket,
       addPlayer:builder?.addPlayer?(id,o,v)=>{
