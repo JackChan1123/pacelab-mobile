@@ -740,6 +740,12 @@ footer a{color:var(--blue-deep)}
 #sg-overview>div{flex-shrink:0}
 #sg-overview p{font-size:12px;color:var(--muted);max-width:660px}
 #sg-overview strong{color:var(--ink);font-size:15px}
+#sg-model-choice{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px var(--pad);font-size:13px;border-bottom:1px solid var(--line)}
+#sg-model-choice[hidden]{display:none}
+#sg-model-choice span{font-size:12px;color:var(--muted)}
+#sg-model{max-width:100%;min-height:36px}
+.sg-compare{padding:5px 0 8px;color:var(--body)}
+.sg-compare strong{color:var(--ink)}
 .sg-row{display:grid;grid-template-columns:minmax(215px,1fr) 120px minmax(342px,1.07fr) 92px;align-items:center;column-gap:22px;row-gap:5px;padding:16px var(--pad);border-bottom:1px solid var(--line);line-height:1.5}
 .sg-row:hover{background:var(--hover)}
 .sg-meta,.sg-price span,.sg-metric,.sg-note,.sg-row details{font-size:12px;color:var(--muted)}
@@ -1021,10 +1027,14 @@ footer a{color:var(--blue-deep)}
   .football-studies .fs-table td::before {display:block;content:attr(data-label);color:var(--muted);font-size:11px;font-weight:500}
 }
 @media (max-width:520px) {
+  .football-studies .seg:has([data-fs-page="f27"]) {grid-template-columns:repeat(5,minmax(0,1fr))}
+  .football-studies .fs-controls:has([data-fs=deepLine]) label:nth-child(2) {order:3}
+  .football-studies .fs-controls:has([data-fs=deepLine]) label:last-child {grid-column:auto}
   .football-studies .fs-table tr {grid-template-columns:repeat(2,minmax(0,1fr))}
   .football-studies .fs-controls label:has([data-fs=by_template],[data-fs=selection]) {grid-column:1/-1}
 }
 @media (max-width:345px) {
+  .football-studies .seg:has([data-fs-page="f27"]) {grid-template-columns:repeat(3,minmax(0,1fr))}
   .football-studies .seg {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 

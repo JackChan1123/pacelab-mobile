@@ -158,18 +158,22 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     return {p:d.win,ev:d.win*price+d.refund-1,loss:d.loss,refund:d.refund,
       conditional,fair:d.win>1e-12?active/d.win:null};
   }
-  function score(m,o,now) {
+  const participant=(m,x,version,now)=>m.same_game.version==='F1' && x?.version===version &&
+    date(m.same_game.captured_at)<=date(x.captured_at) && date(x.captured_at)<=now &&
+    now<date(x.expires_at) && date(x.expires_at)<=date(m.same_game.expires_at);
+  function score(m,o,now,version='F26') {
     if (!timeOk(m,now)||!(date(o.updated_at)<=date(m.same_game.captured_at)&&now<date(o.expires_at))||
         !Number.isFinite(o.price)||o.price<=1) return;
     const stats={};
     const reference=m.same_game.version==='F19';
     const named=o.reason==='player';
-    const active=named && m.same_game.version==='F1' && o.player?.version==='F26' &&
-      date(m.same_game.captured_at)<=date(o.player.captured_at) && date(o.player.captured_at)<=now &&
-      now<date(o.player.expires_at) && date(o.player.expires_at)<=date(m.same_game.expires_at);
+    const picked=version==='F27'?o.player_deep:o.player;
+    const active=named && participant(m,picked,version,now);
+    const alternate=version==='F27'?o.player:o.player_deep;
+    const compare=named&&participant(m,alternate,version==='F27'?'F26':'F27',now)?alternate:null;
     for(const line of lines) {
       if(named) {
-        const v=active && playerStat(o.player,line,o.price);
+        const v=active && playerStat(picked,line,o.price);
         if(v) stats[line]=v;
         continue;
       }
@@ -188,7 +192,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     const qualifies=pass.length===2;
     const advice=qualifies?'雙線候選':!stats.odds&&!stats.sport?'只列原價':
       named?'球員試算':reference?'往績試算':o.cross?'跨類試算':pass.length?labels[pass[0]]+'達標':!complete?'缺一線':'觀望';
-    return {m,o,stats,complete,both,chance,qualifies,advice,named,active,pass};
+    return {m,o,stats,complete,both,chance,qualifies,advice,named,active,pass,picked,compare,version};
   }
   const opt=(v,t)=>'<option value="'+esc(v)+'">'+esc(t)+'</option>';
   function drawLine(row,line) {
@@ -199,12 +203,12 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
       '<span>每 $10 <strong>'+money(10*x.ev)+'</strong></span></div>';
   }
   function detail(row) {
-    const {m,o,stats}=row;
+    const {m,o,stats,picked,compare,version}=row;
     const hasPlayer=row.named&&(stats.sport||stats.odds);
-    const note=hasPlayer?'F26 固定權重 · '+(o.player.news?'已納入傷停消息':'暫無有效傷停消息')+' · '+
-      (!o.player.confirmed?'正選待確認':o.player.confirmed+' 人已確認正選，共指定 '+o.player.count+' 人')+
+    const note=hasPlayer?(version==='F27'?'F27 出場與入球 · ':'F26 固定權重 · ')+(picked.news?'已納入傷停消息':'暫無有效傷停消息')+' · '+
+      (!picked.confirmed?'正選待確認':picked.confirmed+' 人已確認正選，共指定 '+picked.count+' 人')+
       '。任一指定球員沒有上場則整組退款。只供研究。':
-      row.named?(o.player&&!row.active?'球員資料已失效。保留有效組合報價。':'指定球員的身分或近期上陣紀錄不足，暫無估算。'):
+      row.named?(picked&&!row.active?'球員資料已失效。保留有效組合報價。':compare?version+' 暫無估算，展開可看另一版本。':'指定球員的身分或近期上陣紀錄不足，暫無估算。'):
       o.reason?'個別關次未能完整核實。':!stats.sport&&!stats.odds?'未有足夠資料估計全部關次。':
       m.same_game.version==='F19'?'球隊往績試算。馬會單項去水價不足以估計完整路徑。':
       o.cross?'入球與角球分開估計，兩類之間暫假設獨立。只供研究。':'';
@@ -224,7 +228,20 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
         '，聯合估計 '+pct(d.p)+'，相差 '+(delta>0?'+':'')+delta.toFixed(2)+' 個百分點。</span>'+
         '<span>公平賠率 '+(1/d.p).toFixed(2)+' · 預計 ROI 達 +5% 所需賠率 '+(Math.ceil(105/d.p-1e-8)/100).toFixed(2)+'</span></div>';
     }
-    if(hasPlayer) body+='<p>預計 ROI ＝ 全中機率 × 組合賠率 ＋ 退款機率 − 1。球員是否上陣按近期出場、正選及傷停估計。歷史 FPL 記錄為零分鐘，仍可能在補時入替。球員資料最遲於 '+hk(o.player.expires_at)+' 失效。</p>';
+    if(compare) {
+      body+='<div class="sg-compare"><strong>同價比較 · '+(compare.version==='F26'?'F26 固定權重':'F27 出場與入球')+'</strong>';
+      for(const line of lines) {
+        const x=playerStat(compare,line,o.price);
+        body+='<div class="sg-detail '+line+'"><b>'+labels[line]+'</b><span>'+(x?
+          '全中 '+pct(x.p)+' · 落空 '+pct(x.loss)+' · 退款 '+pct(x.refund)+' · 預計 ROI '+signed(x.ev)+' · 公平賠率 '+(x.fair?.toFixed(2)??'—'):'未有估算')+'</span></div>';
+      }
+      body+='</div>';
+    }
+    const deep=row.active&&version==='F27'?picked:compare?.version==='F27'?compare:null;
+    if(deep) {
+      body+='<p>F27 三次獨立訓練的全中機率標準差為 '+lines.filter(k=>deep[k]).map(k=>labels[k]+' '+pct(deep[k].win_std)).join('、')+'。只反映訓練差異，未涵蓋資料與模型偏差。</p>';
+    }
+    if(hasPlayer||compare) body+='<p>預計 ROI ＝ 全中機率 × 組合賠率 ＋ 退款機率 − 1。球員是否上陣按近期出場、正選及傷停估計。歷史 FPL 記錄為零分鐘，仍可能在補時入替。球員資料最遲於 '+hk((hasPlayer?picked:compare).expires_at)+' 失效。</p>';
     const id='sgd-'+encodeURIComponent([m.id,o.key,o.name_ch].join('|'));
     return '<article class="sg-row">'+
       '<div class="sg-item"><div class="sg-meta"><b>'+esc(m.front_id)+'</b> · '+hk(m.kickoff)+' · '+esc(m.same_game.version)+' · '+esc(o.key)+'</div>'+
@@ -241,7 +258,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     const pane=$('sg-archive'),version=$('sg-version'),cut=$('sg-window'),box=$('sg-results');
     if(!pane||!version||!cut||!box) return ()=>({});
     const titles={'SG1-F1':'主要聯賽 · F1','SG1-F7':'擴充聯賽 · F7',
-      'SG1-F19':'其他賽事 · F19','F26-F1':'球員入球 · F26'};
+      'SG1-F19':'其他賽事 · F19','F26-F1':'球員入球 · F26','F27-F1':'球員入球 · F27'};
     const windows={first:'首次封存',t60:'賽前 60 分鐘',t15:'賽前 15 分鐘',t5:'賽前 5 分鐘'};
     const menu=(node,map,values,preferred)=>{
       node.innerHTML=Object.keys(map).filter(k=>values.has(k)).map(k=>opt(k,map[k])).join('');
@@ -254,10 +271,10 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     function render(){
       const r=rows.find(x=>x.model===version.value&&x.horizon===cut.value);
       if(!r) {box.innerHTML='<p>此範圍尚未有符合時點的賽前封存。</p>';return;}
-      const player=r.model==='F26-F1',observe=player||r.model==='SG1-F19';
+      const player=['F26-F1','F27-F1'].includes(r.model),observe=player||r.model==='SG1-F19';
       const metrics=['both','odds','sport'].map(k=>r.metrics.find(v=>v.rule===k)).filter(Boolean)
         .filter(x=>!observe||x.rule==='sport'||(player&&x.rule==='odds'));
-      const advice=player?'F26 計算全中、落空及退款三種結果。以馬會逐項派彩為準，零分鐘無法確定沒有後備上陣。':
+      const advice=player?'球員模型計算全中、落空及退款三種結果。以馬會逐項派彩為準，零分鐘無法確定沒有後備上陣。':
         observe?'F19 只評估無賠率線的預測。':'候選門檻為該線預計 ROI 至少 +5%，雙線需同時達標。兩類統計有重疊，請分開比較。';
       box.innerHTML='<p><strong>'+r.matches+' 場 · '+r.targets+' 項有預測</strong>，其中 '+r.verified+
         ' 項已核實輸贏，'+r.refunds+' 項退款。'+(observe?'只作觀察，沒有入選回報。':
@@ -280,14 +297,15 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     return ()=>({version:version.value,cut:cut.value,expanded:pane.open});
   }
   function create(matches,open,settings={},history=[]) {
-    const fixture=$('sg-fixture'),filter=$('sg-filter'),sort=$('sg-order');
+    const fixture=$('sg-fixture'),filter=$('sg-filter'),sort=$('sg-order'),model=$('sg-model');
     const review=archive(history,settings);
     const list=$('sg-rows'), today=()=>Date.now();
     const games=matches.filter(m=>m.same_game?.offers?.length && Number.isFinite(date(m.kickoff)))
       .sort((a,b)=>date(a.kickoff)-date(b.kickoff));
     let page=settings.page||0, next=0;
     fixture.innerHTML=opt('','全部場次')+games.map(m=>opt(m.id,[m.front_id,hk(m.kickoff),label(m)].filter(Boolean).join(' · '))).join('');
-    for (const el of [fixture,filter,sort]) {
+    model.value=games.some(m=>m.same_game.offers.some(o=>o.player_deep))?'F27':'F26';
+    for (const el of [fixture,filter,sort,model]) {
       if (settings[el.id]!==undefined && [...el.options].some(o=>o.value===settings[el.id])) el.value=settings[el.id];
       el.onchange=()=>{page=0;draw();};
     }
@@ -299,8 +317,11 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
         if (fixture.value&&String(m.id)!==fixture.value) continue;
         if (!timeOk(m,now)) { stale++;continue; }
         next=Math.min(next,date(m.expires_at),date(m.kickoff),date(m.same_game.expires_at),date(m.captured_at)+900000);
-        const group=m.same_game.offers.map(o=>score(m,o,now)).filter(Boolean);
-        for (const row of group) if(row.active) next=Math.min(next,date(row.o.player.expires_at));
+        const group=m.same_game.offers.map(o=>score(m,o,now,model.value)).filter(Boolean);
+        for (const row of group) {
+          if(row.active) next=Math.min(next,date(row.picked.expires_at));
+          if(row.compare) next=Math.min(next,date(row.compare.expires_at));
+        }
         if (group.length) {events++;rows.push(...group);}
       }
       const shown=rows.filter(r=>({both:r.qualifies,sport:r.pass.includes('sport'),odds:r.pass.includes('odds'),
@@ -315,6 +336,8 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
       const pages=Math.ceil(shown.length/size);
       page=Math.max(0,Math.min(page,pages-1));
       const complete=rows.filter(t=>t.complete).length,good=rows.filter(t=>t.qualifies).length;
+      $('sg-model-choice').hidden=!rows.some(t=>t.named&&(t.o.player||t.o.player_deep))||
+        ['sport','odds','both'].includes(filter.value);
       $('sg-overview').innerHTML='<div><strong>'+events+'</strong> 場 · <strong>'+rows.length+'</strong> 組在售 · '+complete+
         ' 組有雙線<br>雙線同選 <strong>'+good+'</strong> · 僅有賠率線達標 '+rows.filter(t=>t.pass.length===1&&t.pass[0]==='odds').length+
         ' · 僅無賠率線達標 '+rows.filter(t=>t.pass.length===1&&t.pass[0]==='sport').length+
@@ -333,7 +356,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     };
     return {draw,select(id){fixture.value=id||'';filter.value='all';sort.value='date';page=0;},
       check(){if(today()>=next)draw();},
-      state(){return {...review(),page,[filter.id]:filter.value,[fixture.id]:fixture.value,[sort.id]:sort.value};}};
+      state(){return {...review(),page,[filter.id]:filter.value,[fixture.id]:fixture.value,[sort.id]:sort.value,[model.id]:model.value};}};
   }
   root.PitchSameGame={create,score};
 })(typeof window==='undefined'?globalThis:window);
@@ -344,7 +367,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
 
   const views = new WeakMap();
   const lineNames = {sport:'無賠率', odds:'有賠率'};
-  const titles = {f23:'場地天氣', f24:'同場關聯', f25:'過關回測', f26:'指定球員'};
+  const titles = {f23:'場地天氣', f24:'同場關聯', f25:'過關回測', f26:'指定球員', f27:'出勤入球'};
   const esc = x => String(x ?? '—').replace(/[&<>"']/g, c => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
   }[c]));
@@ -570,6 +593,124 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
         (finite(audit?.[line+'_matches'])?note('這條線有 '+count(audit[line+'_matches'])+' 場取得 F1 基礎預測。再按各組合所需賽果和預測是否齊備篩選。'):''):'');
   }
 
+  const variants27 = {fixed:'F26 固定收縮',learned:'F26 學習比例',availability:'F27 只調出勤',deep:'F27 校準後'};
+  const modes27 = {
+    fixed:'兩項修正均退回固定分配',
+    availability_only:'只調出勤和分鐘，入球分配退回固定',
+    scoring_only:'只調入球分配，出勤和分鐘退回原估算',
+    joint:'同時調整出勤、分鐘和入球分配'
+  };
+  const ready27 = v => v?.fixtures>0 && finite(v.paired?.fixed?.delta) &&
+    Object.keys(variants27).every(k=>finite(v[k]?.nll) && finite(v[k].attendance_nll));
+  const lines27 = r => Object.entries(lineNames).filter(([line])=>ready27(r?.summary?.[line]?.sga));
+  const difference = (a,b) => finite(a) && finite(b) ? a-b : null;
+  const bias = (a,b) => gap(difference(a,b));
+  const strength = x => finite(x)?x+' 倍':'—';
+  const precision = (x,signed=false) => fmt(finite(x) && Math.abs(x)<0.0000005?0:x,6,signed);
+  function compare27(v) {
+    // All-fixture NLL is the participation loss plus the conditional result loss
+    // on the same denominator. active_nll has a different denominator.
+    const contrasts = [
+      ['校準後 − 固定收縮','deep','fixed',v.paired.fixed],
+      ['只調出勤 − 固定收縮','availability','fixed',v.availability_vs_fixed],
+      ['校準後 − 只調出勤','deep','availability',v.paired.availability],
+      ['校準後 − F26 學習比例','deep','learned',v.paired.learned]
+    ];
+    const paired = contrasts.filter(([,,,d])=>finite(d?.delta)).map(([label,to,from,d])=>{
+      const participation = v[to].attendance_nll-v[from].attendance_nll;
+      return [label,precision(d.delta,true),interval(d.interval,precision),precision(participation,true),
+        precision(d.delta-participation,true)];
+    });
+    const rows = Object.entries(variants27).map(([k,name])=>{
+      const m = v[k];
+      return [name,precision(m.nll),precision(m.attendance_nll),precision(m.nll-m.attendance_nll),fmt(m.brier,5),pct(m.win),pct(m.hit)];
+    });
+    const ci = v.paired.fixed.interval;
+    const attendance = v.deep.attendance_nll-v.fixed.attendance_nll;
+    const goals = v.paired.fixed.delta-attendance;
+    const shift = x => Math.abs(x)<0.0000005?'持平':x<0?'下降':'上升';
+    const leading = Math.abs(Math.abs(attendance)-Math.abs(goals))<0.0000005 ? '' :
+      (Math.abs(attendance)>Math.abs(goals)?'主要變化來自出勤部分。':'主要變化來自命中部分。');
+    const explanation = '相對 F26 固定收縮，出勤損失'+shift(attendance)+'，命中損失'+shift(goals)+'。'+leading;
+    const extra = v.paired.availability?.interval;
+    const inconclusive = Array.isArray(extra) && extra[0]<0 && extra[1]>0 ?
+      '這項修正的差值區間跨零，未能確認有額外改善。':'';
+    const uncertainty = Array.isArray(ci) && ci[0]===0 && ci[1]===0 ? '主要差值及區間均為零。' :
+      Array.isArray(ci) && ci.length===2 && ci.every(finite)
+      ? (ci[0]<=0 && ci[1]>=0?'主要差值區間包含零，方向未明。':
+        '主要差值區間在零'+(ci[1]<0?'以下':'以上')+'，仍需前瞻驗證。'):'未有足夠資料估計主要差值區間。';
+    return note(explanation+uncertainty+'每場等權，NLL 差為前者減後者，負數較好。')+
+      table('F27 三態 NLL 配對變化',['逐場對照','三態 NLL 差','差值 95% 區間','出勤部分差','命中部分差'],paired,paired[0][0])+
+      note('三態為命中、未命中、至少一人未錄正上陣分鐘。先評估所有指定球員是否均有正分鐘，再計入有正分鐘時命中與否的損失。兩部分均按全樣本分攤，相加為三態 NLL。區間按日期重抽，只適用於三態總差。')+
+      table('F27 各版本損失及命中率',['分配方式','三態 NLL','出勤部分','命中部分','Brier','預測命中','實際命中'],rows,variants27.deep)+
+      note('出勤修正亦會改變預計分鐘和入球份額。「校準後 − 只調出勤」保持同樣出勤估計，量度另加入球修正的變化。'+inconclusive);
+  }
+
+  function attendance27(v) {
+    const arms = Object.entries(variants27);
+    const available = arms.map(([k,name])=>{
+      const m = v[k];
+      return [name,pct(m.no_positive_minutes),pct(m.unseen),bias(m.no_positive_minutes,m.unseen),
+        fmt(m.attendance_nll,5),pct(m.calibration?.appearance_proxy?.ece)];
+    });
+    const active = arms.map(([k,name])=>{
+      const m = v[k];
+      return [name,count(m.active_fixtures),pct(m.active_estimate),pct(m.active_hit),bias(m.active_estimate,m.active_hit),
+        fmt(m.active_nll,5),pct(m.calibration?.active?.ece)];
+    });
+    return '<h3>未錄正上陣分鐘 · 至少一名指定球員</h3>'+
+      table('F27 未錄正上陣分鐘誤差',['分配方式','預測比例','觀察比例','預測減觀察','出勤 NLL','校準誤差'],available,variants27.deep)+
+      note('正偏差代表高估未錄正分鐘的機會。FPL 零分鐘可能包括補時才上陣的球員。')+
+      '<h3>只計所有指定球員都錄得正分鐘的項目</h3>'+
+      table('F27 正上陣分鐘條件命中',['分配方式','可評場次','預測命中','實際命中','預測減觀察','條件 NLL','校準誤差'],active,variants27.deep)+
+      note('條件 NLL 只對有正分鐘的項目計平均。校準誤差按預測機率每 10 個百分點分組，按每場等權計算，只提供全期同場過關樣本。');
+  }
+
+  function training27(r,v) {
+    const history = Array.isArray(r.training?.history)?r.training.history.filter(t=>finite(t?.seed)):[];
+    const schema = r.schema || {}, c = schema.calibration;
+    const grid = Array.isArray(c?.scales) && c.scales.every(finite) ? c.scales : [];
+    const arms = ['availability','deep'].map(k=>{
+      const m = v[k];
+      return [variants27[k],pct(m.win_std),pct(m.refund_std),pct(m.conditional_std),pct(m.calibration?.win?.ece)];
+    });
+    return '<h3>所選樣本 · 不同種子的平均分歧</h3>'+
+      table('F27 各種子預測標準差',['分配方式','命中率標準差','未錄正分鐘標準差','條件命中標準差','命中校準誤差'],arms,variants27.deep)+
+      note('標準差只反映各次訓練的機率分歧，不能當作置信區間。校準誤差只提供全期同場過關樣本。')+
+      '<h3>兩線共用 · 2019/20 至 2022/23 訓練，2023/24 驗證</h3>'+
+      (history.length?table('F27 各種子驗證',['隨機種子','最佳輪次','驗證損失'],history.map(t=>[t.seed,count(t.best_epoch),fmt(t.best,5)])):'')+
+      note('球員模型用 GRU 讀取最近最多八場紀錄，以隊內注意力和對手資料估算角色、分鐘及入球份額。訓練沒有使用賠率。三個種子先各自產生完整機率，再等權平均。訓練的驗證損失包含多項任務，與測試季三態 NLL 分開解讀。')+
+      (grid.length && Array.isArray(c.joint) ?
+        table('F27 驗證季修正倍數比較',['出勤修正','出勤 NLL',...grid.map(b=>'入球 × '+b+' 三態 NLL')],
+          grid.map((x,i)=>[strength(x),precision(c.attendance?.[i]),...grid.map((_,j)=>precision(c.joint[i]?.[j]))]),strength(schema.roles))+
+        note('按驗證季 '+count(c.fixtures)+' 場先選出勤 NLL 最低的一行，再在該行選三態 NLL 最低的入球修正。若同分取較小倍數，零代表保留原有估計。'):'');
+  }
+
+  function players27(r,s) {
+    const f = filters();
+    const line = f.add(s,'deepLine','模型',lines27(r));
+    const group = r.summary[line];
+    const news = {True:'有賽前消息',False:'無合格賽前消息','1':'有賽前消息','0':'無合格賽前消息'};
+    const samples = [['sga','同場過關 · 全期',group.sga]];
+    for (const [dimension,title] of [['by_season',k=>season(k)+' · 同場過關'],['by_news',k=>news[k]],['by_template',k=>scorerCases[k]]]) {
+      for (const [key,score] of Object.entries(group[dimension]||{})) {
+        if (ready27(score) && title(key)) samples.push([dimension+'-'+key,title(key),score]);
+      }
+    }
+    const selection = f.add(s,'selection','評分樣本',samples);
+    const view = f.add(s,'assessment','分析',[['paired','三態評分差異'],['attendance','上陣與命中偏差'],['training','種子及校準']]);
+    const [,name,v] = samples.find(([k])=>k===selection);
+    const pair = v.paired.fixed;
+    const schema = r.schema||{};
+    const detail = Object.hasOwn(modes27,schema.mode)?modes27[schema.mode]:'';
+    const mode = detail ? note('驗證季選定出勤修正 '+strength(schema.roles)+'、入球修正 '+strength(schema.goals)+'。'+detail+'。'):'';
+    const stats = cards([['場次 / 項目',count(v.fixtures)+' / '+count(v.attempts)],['較 F26 固定收縮 NLL 差',precision(pair.delta,true)],
+      ['差值 95% 區間',interval(pair.interval,precision)],['未錄正分鐘 · 預測減觀察',bias(v.deep.no_positive_minutes,v.deep.unseen)]]);
+    return f.render()+note('F27 · 英超 2024/25 至 2025/26 · '+name+'。沿用 F26 相同球員和選項，在同一條線內配對比較。'+
+      'FPL 正上陣分鐘只作出勤指標，無法核實退款及 ROI。')+
+      mode+stats+(view==='training'?training27(r,v):view==='attendance'?attendance27(v):compare27(v));
+  }
+
   function render(el,state) {
     const r = state.data || {};
     const pages = [];
@@ -577,6 +718,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (ready24(r.f24?.overall) && r.f24.line==='sport' && r.f24.end) pages.push(['f24',sameGame]);
     if (Array.isArray(r.f25?.rows) && r.f25.rows.some(ready25) && finite(r.f25.threshold) && finite(r.f25.unit)) pages.push(['f25',coupons]);
     if (lines26(r.f26).length) pages.push(['f26',scorers]);
+    if (lines27(r.f27).length) pages.push(['f27',players27]);
     if (!pages.length) {
       if (el.firstChild) el.replaceChildren();
       state.html = '';
@@ -607,7 +749,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (!el) return;
     let state = views.get(el);
     if (!state) {
-      state = {f23:{},f24:{},f25:{},f26:{}};
+      state = {f23:{},f24:{},f25:{},f26:{},f27:{}};
       views.set(el,state);
       el.addEventListener('change',e=>{
         if (!e.target.matches('select[data-fs]')) return;

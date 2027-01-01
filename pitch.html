@@ -8,12 +8,12 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=12">
-  <link rel="stylesheet" href="./pitch.css?v=12">
-  <script defer src="./pitch-panels.js?v=12"></script>
-  <script defer src="./pitch-gaps.js?v=12"></script>
-  <script defer src="./pitch-ui.js?v=12"></script>
-  <script defer src="./pitch-bridge.js?v=12"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=13">
+  <link rel="stylesheet" href="./pitch.css?v=13">
+  <script defer src="./pitch-panels.js?v=13"></script>
+  <script defer src="./pitch-gaps.js?v=13"></script>
+  <script defer src="./pitch-ui.js?v=13"></script>
+  <script defer src="./pitch-bridge.js?v=13"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -114,6 +114,11 @@
           </div>
         </div>
         <div id="sg-overview" role="status"></div>
+        <div id="sg-model-choice" hidden>
+          <label for="sg-model">球員入球模型</label>
+          <select id="sg-model"><option value="F27">F27 · 出場與入球</option><option value="F26">F26 · 固定權重</option></select>
+          <span>展開組合可比較兩個版本</span>
+        </div>
         <div id="sg-rows"></div>
         <div id="sg-pages">
           <button class="outline" id="sg-prev">上一頁</button><span id="sg-page"></span><button class="outline" id="sg-next">下一頁</button>
