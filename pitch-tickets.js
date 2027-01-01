@@ -376,6 +376,329 @@
 })(typeof window==='undefined'?globalThis:window);
 
 ;
+/* HKJC AGS. One offered player is one observation. Never combine or renormalise players.
+ * No network, timers, persistent storage, or conversion to a betting slip. */
+;(function (global) {
+  'use strict';
+  const versions=['F27','F35'];
+  const lines=['odds','sport'];
+  const label={odds:'有賠率',sport:'無賠率',both:'雙線同選'};
+  const times={first:'首次封存',t60:'賽前 60 分鐘',t15:'賽前 15 分鐘',t5:'賽前 5 分鐘'};
+  const pageSize=12;
+  const ttl=15*60*1000;
+  const finite=Number.isFinite;
+  const count=x=>Number.isSafeInteger(x)&&x>=0;
+  const prob=x=>finite(x)&&x>=0&&x<=1;
+  const num=x=>count(x)?x.toLocaleString('en-US'):'—';
+  const fixed=(x,n=2)=>finite(x)?x.toFixed(n):'—';
+  const pct=x=>finite(x)&&finite(x*100)?fixed(x*100,x&&Math.abs(x)<.01?2:1)+'%':'—';
+  const signed=x=>(finite(x)&&x>0?'+':'')+pct(x);
+  const price=x=>Number.isInteger(x*100)||Math.abs(Math.round(x*100)-x*100)<1e-9?fixed(x):String(x);
+  const text=x=>typeof x==='string'&&!!x.trim()&&!/[\x00-\x1f\x7f]/.test(x);
+  const instant=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(x)?Date.parse(x):NaN;
+  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const option=(value,title)=>'<option value="'+esc(value)+'">'+esc(title)+'</option>';
+  const normalize=s=>String(s).normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\s.-]+/g,'');
+  const id=m=>String(m.id);
+  const nameKey=o=>[o.side,normalize(o.name_en),normalize(o.name_ch)];
+  const frequency=xs=>{const table=new Map();for(const x of xs)table.set(x,1+(table.get(x)||0));return table;};
+  const identity=o=>['H','A'].includes(o?.side)&&text(o.name_en)&&/\p{L}/u.test(o.name_en)&&
+    (text(o.name_ch)||o.name_ch==='')&&!/AGS:/i.test(o.name_en+o.name_ch);
+  function stats(x,quote) {
+    if (!x||![x.win,x.loss,x.refund,x.appearance].every(prob)||!(finite(quote)&&quote>1)) return null;
+    const sum=x.win+x.loss+x.refund;
+    if (Math.abs(sum-1)>1e-8||Math.abs(x.appearance+x.refund-1)>1e-8||
+        Math.abs(x.win+x.loss-x.appearance)>1e-8) return null;
+    const a=x.appearance,w=x.win;
+    // Public fields can be rounded to nine decimals. Check products rather than
+    // dividing a tiny rounded probability and rejecting the original fair quote.
+    if (a>1e-12 ? !prob(x.conditional)||Math.abs(x.conditional*a-w)>1e-8 : x.conditional!==null) return null;
+    if (w>1e-12 ? !prob(x.conditional)||!finite(x.fair)||x.fair<1||
+        Math.abs(x.conditional-1/x.fair)>1e-8||Math.abs(x.fair*w-a)>1e-8+6e-10*x.fair : x.fair!==null) return null;
+    if (!finite(x.expected_goals)||x.expected_goals<0||x.expected_goals+1e-8<w) return null;
+    if (['win_std','refund_std','conditional_std'].some(k=>!prob(x[k])||x[k]>.5)) return null;
+    // AGS-1 compares gross returns on the frozen three-state distribution.
+    const gross=(w/sum)*quote+x.refund/sum;
+    if (!finite(gross)||!finite(gross*100)) return null;
+    return {win:w,loss:x.loss,refund:x.refund,appearance:a,conditional:x.conditional,fair:x.fair,
+      expected_goals:x.expected_goals,win_std:x.win_std,refund_std:x.refund_std,
+      conditional_std:x.conditional_std,ev:gross-1,pass:gross>=1.05};
+  }
+  function clock(m,now) {
+    const r=m?.ags;
+    if (r?.source!=='HKJC'||r.market!=='AGS'||!Array.isArray(r.offers)) return null;
+    const start=instant(m.captured_at),end=instant(m.expires_at),kick=instant(m.kickoff);
+    const captured=instant(r.captured_at),expires=instant(r.expires_at);
+    const stop=Math.min(end,kick,expires,start+ttl,captured+ttl);
+    if (!(start<=captured&&captured<=now&&now<stop&&expires<=end&&expires<=kick&&expires<=start+ttl)) return null;
+    const proof=instant(r.evidence?.captured_at),until=instant(r.evidence?.expires_at);
+    const covered=['E0','英超'].includes(m.league)&&m.scope!=='other'&&m.group!=='extended';
+    return {captured,expires,stop,evidence:covered&&captured<=proof&&proof<=now&&now<until&&until<=expires,proof,until};
+  }
+  function player(m,o,version,c) {
+    if (!c||!identity(o)||!(instant(o.updated_at)<=c.captured&&instant(o.expires_at)===c.expires)||
+        !(finite(o.price)&&o.price>1&&finite(o.price*100))) return null;
+    const source=c.evidence&&o.models?.[version];
+    const odds=stats(source?.odds,o.price),sport=stats(source?.sport,o.price);
+    const both=!!(odds&&sport),pass=!!(odds?.pass&&sport?.pass);
+    const decision=pass?'雙線同選':odds?.pass?'有賠率達標':sport?.pass?'無賠率達標':
+      both?'觀望':odds||sport?'缺一線':'待核實';
+    return {m,o,version,clock:c,key:JSON.stringify([id(m),...nameKey(o)]),starter:c.evidence&&o.starter===true,
+      odds,sport,both,pass,decision};
+  }
+  function pool(m,version,now) {
+    const c=clock(m,now);
+    if (!c) return [];
+    const offers=m.ags.offers.filter(identity);
+    const key=o=>JSON.stringify(nameKey(o)),unique=frequency(offers.map(key));
+    return offers.filter(o=>unique.get(key(o))===1).map(o=>player(m,o,version,c)).filter(Boolean);
+  }
+
+  function metric(k,x) {
+    const title='<b>'+label[k]+'</b>';
+    if (!x) return '<div class="ags-metric '+k+'">'+title+'<span class="ags-none">未有有效估算</span></div>';
+    const cell=(name,value)=>'<span>'+name+'<strong>'+value+'</strong></span>';
+    return '<div class="ags-metric '+k+'">'+title+cell('入球',pct(x.win))+cell('出場無入球',pct(x.loss))+
+      cell('退款',pct(x.refund))+cell('公平賠率',fixed(x.fair))+cell('預計淨 ROI',signed(x.ev))+
+      '<span class="ags-mobile-appearance">出場<strong>'+pct(x.appearance)+'</strong></span></div>';
+  }
+  function detail(k,x) {
+    if (!x) return '';
+    return '<div class="ags-law '+k+'"><b>'+label[k]+'</b>'+
+      '<span>出場 '+pct(x.appearance)+' · 出場後入球 '+pct(x.conditional)+' · 預期入球 '+fixed(x.expected_goals,3)+'</span>'+
+      '<span>不同訓練的標準差　入球 '+pct(x.win_std)+' · 退款 '+pct(x.refund_std)+
+      ' · 出場後入球 '+pct(x.conditional_std)+'</span></div>';
+  }
+  function card(row,format,expanded) {
+    const {o,m,version,clock:c}=row;
+    const has=row.sport||row.odds;
+    const evidence=c.evidence?'球員資料於 '+format(m.ags.evidence.captured_at)+' 核實，最遲 '+
+      format(new Date(Math.min(c.until,c.stop)).toISOString())+' 失效。':
+      '暫無有效球員資料，只顯示仍然有效的馬會報價。';
+    return '<article class="ags-player">'+
+      '<div class="ags-person"><strong>'+esc(o.name_ch||o.name_en)+'</strong>'+
+      (o.name_ch?'<span lang="en">'+esc(o.name_en)+'</span>':'')+
+      '<small>'+(row.starter?'已確認正選':'正選待核實')+'</small></div>'+
+      '<div class="ags-quote"><small>馬會賠率</small><strong>'+price(o.price)+'</strong></div>'+
+      '<div class="ags-probs">'+lines.map(k=>metric(k,row[k])).join('')+'</div>'+
+      '<div class="ags-decision"><b>'+row.decision+'</b></div>'+
+      '<details data-player="'+esc(row.key)+'"'+(expanded?' open':'')+'><summary>'+
+      (has?version+' · 出場與入球估算':'報價資料')+'</summary>'+
+      lines.map(k=>detail(k,row[k])).join('')+
+      (has?'<p>標準差只反映不同訓練之間的差異，未涵蓋球員識別、上陣及模型偏差。</p>':'')+
+      '<p>'+evidence+' 馬會於 '+format(o.updated_at)+' 更新，'+format(m.ags.captured_at)+
+      ' 擷取，最遲 '+format(new Date(c.stop).toISOString())+' 失效。時間為香港時間。</p></details></article>';
+  }
+  function scorecard(x,r) {
+    const k=x.rule;
+    const valid=hasCounts(x,['selected','bets','won','refunds','pending','review'])&&x.bets<=x.selected&&x.won<=x.bets;
+    const returns=valid&&x.bets>0&&finite(x.roi)&&finite(x.profit)&&Math.abs(x.profit/x.bets-x.roi)<1e-7;
+    const scores=k!=='both'&&count(x.n)&&x.n>0&&x.n<=r.verified+r.refunds&&
+      [x.forecast,x.actual,x.forecast_refund,x.actual_refund].every(prob)&&
+      finite(x.nll)&&x.nll>=0&&finite(x.brier)&&x.brier>=0&&x.brier<=2+1e-8;
+    return '<section class="ags-score '+k+'"><b>'+label[k]+'</b>'+
+      (valid?'<span>紙上入選 '+num(x.selected)+' · 已結 '+num(x.bets)+' · 中 '+num(x.won)+'</span>'+
+        '<span>退款 '+num(x.refunds)+' · 待核 '+num(x.pending)+' · 待覆核 '+num(x.review)+'</span>':'<span>入選資料待核實</span>')+
+      '<span>紙上 ROI <strong>'+(returns?signed(x.roi):'—')+'</strong> · 原估 '+(returns?signed(x.avg_ev):'—')+'</span>'+
+      '<span>淨盈虧 '+(returns?fixed(x.profit)+' 單位':'—')+'</span>'+
+      (scores?'<div>全部已核實 '+num(x.n)+' 項（含退款）</div>'+
+        '<span>入球　預測 '+pct(x.forecast)+' · 實際 '+pct(x.actual)+'</span>'+
+        '<span>退款　預測 '+pct(x.forecast_refund)+' · 實際 '+pct(x.actual_refund)+'</span>'+
+        '<span>NLL '+fixed(x.nll,4)+' · Brier '+fixed(x.brier,4)+'</span>':
+        k==='both'?'':'<div>待核實三態評分</div>')+'</section>';
+  }
+  const hasCounts=(x,fields)=>fields.every(k=>count(x[k]));
+  function archive(box,forward,saved) {
+    const rows=(Array.isArray(forward)?forward:[]).filter(r=>versions.includes(r?.model)&&
+      Object.hasOwn(times,r.horizon)&&Array.isArray(r.metrics)&&hasCounts(r,['matches','verified','refunds','targets']));
+    const version=box.querySelector('[data-ags="historyModel"]'),horizon=box.querySelector('[data-ags="horizon"]');
+    const result=box.querySelector('.ags-results');
+    box.open=!!saved.historyOpen;
+    version.parentElement.hidden=!rows.length;
+    const menu=(node,entries,initial)=>{
+      node.innerHTML=entries.map(([k,t])=>option(k,t)).join('');
+      if (entries.some(([k])=>k===initial)) node.value=initial;
+    };
+    menu(version,versions.filter(v=>rows.some(r=>r.model===v)).map(v=>[v,'球員入球 · '+v]),saved.historyModel);
+    const draw=()=>{
+      const group=rows.filter(r=>r.model===version.value&&r.horizon===horizon.value);
+      if (group.length!==1) {
+        result.innerHTML='<p>暫無可核實的賽前封存。當下報價不會補入過往紀錄。</p>';
+        return;
+      }
+      const r=group[0];
+      const cards=['both','odds','sport'].map(k=>r.metrics.filter(x=>x?.rule===k))
+        .filter(a=>a.length===1).map(a=>scorecard(a[0],r)).join('');
+      result.innerHTML='<p><strong>'+num(r.matches)+' 場 · '+num(r.offered)+' 項報價 · '+num(r.targets)+' 項有估算</strong>'+
+        (count(r.frozen)?'　'+num(r.frozen)+' 場已鎖定紙上選項。':'')+
+        '　核實勝負 '+num(r.verified)+' · 退款 '+num(r.refunds)+' · 待核 '+num(r.pending)+' · 待覆核 '+num(r.review)+'</p>'+
+        '<div class="ags-scores">'+cards+'</div>'+
+        '<p>按封存時的同版預測，每項紙上記一單位。雙線同選採兩線較低的預計回報，與單線紀錄重疊。'+
+        '淨盈虧、紙上 ROI 和原估只計馬會已核實勝負。三態評分涵蓋該線全部已核實預測，包括正式退款。'+
+        '各時點分開核算，未有賽果不作輸計。</p>';
+    };
+    const cuts=preferred=>{
+      menu(horizon,Object.entries(times).filter(([k])=>rows.some(r=>r.horizon===k&&r.model===version.value)),preferred);
+      draw();
+    };
+    version.onchange=()=>cuts(horizon.value);
+    horizon.onchange=draw;
+    cuts(saved.horizon);
+    return ()=>({historyOpen:box.open,historyModel:version.value,horizon:horizon.value});
+  }
+  const markets={
+    all:'所有球員',estimated:'有估算',raw:'純報價',starter:'已確認正選',both:'雙線同選',
+    odds:'有賠率線達標',sport:'無賠率線達標',paired:'有完整雙線',missing:'未齊雙線'
+  };
+  const sorts={estimated:'有估算優先',date:'開賽時間',price:'馬會賠率由低至高',min:'雙線較低淨 ROI',odds:'有賠率淨 ROI',sport:'無賠率淨 ROI'};
+  const selectBox=(key,title,items={})=>'<select data-ags="'+key+'" aria-label="'+title+'">'+
+    Object.entries(items).map(([k,v])=>option(k,v)).join('')+'</select>';
+  const shell='<div class="ags-shell">'+
+    '<div class="panel-head"><h2>球員入球 <small>任何時間 · AGS</small></h2>'+
+    selectBox('model','球員入球模型',{F27:'F27 · 出場與入球',F35:'F35 · 個人入球'})+'</div>'+
+    '<div class="ags-tools">'+selectBox('fixture','球員入球場次')+
+    selectBox('team','球隊篩選',{all:'主客兩隊',H:'主隊',A:'客隊'})+
+    selectBox('filter','球員入球篩選',markets)+selectBox('order','球員入球排序',sorts)+
+    '<input type="search" data-ags="search" placeholder="搜尋球員或球隊" aria-label="搜尋球員或球隊" autocomplete="off" maxlength="80">'+
+    '</div><div class="ags-overview" role="status"></div>'+
+    '<div class="ags-notes"><p>只供觀察。每名球員獨立計算，可能多人入球。'+
+    '預計淨 ROI 達 +5% 為紙上達標，兩線各自達標才列雙線同選。未驗證可獲利。</p>'+
+    '<details><summary>出場、退款與公平賠率</summary>'+
+    '<p>現時只為有足夠資料的英超球員估算。正選待核實不代表後備。歷史訓練以 FPL 正分鐘代表出場，可能漏計補時短暫入替。'+
+    '未出場以退款估計，正式結果以馬會逐人派彩為準。</p>'+
+    '<p>入球率是至少入一球的機率，已計及未必出場。公平賠率 ＝ 出場率 ÷ 入球率。預計淨 ROI ＝ 入球率 × 馬會賠率 ＋ 退款率 − 1。'+
+    '無賠率線在預測完成後才用馬會報價試算。兩個模型及兩條線各自計算，沒有估算時留空。</p></details></div>'+
+    '<div class="ags-list"></div><div class="ags-pages" hidden><button type="button" class="outline" data-ags="prev">上一頁</button>'+
+    '<span></span><button type="button" class="outline" data-ags="next">下一頁</button></div>'+
+    '<details class="ags-history"><summary>賽前封存與賽後核算</summary><div class="ags-history-tools">'+
+    selectBox('historyModel','球員入球核算模型')+selectBox('horizon','球員入球核算時點')+
+    '</div><div class="ags-results"></div></details></div>';
+  function create({root,matches=[],pending=()=>true,stale=()=>false,hkTime,
+      teamName=(m,k)=>m[k+'_ch']||m[k],forward=[],open=()=>{}},saved={}) {
+    saved=saved||{};
+    const stamp=hkTime||((s)=>new Date(instant(s)+8*3600000).toISOString().slice(0,16).replace('T',' '));
+    const format=s=>esc(stamp(s));
+    const home=m=>teamName(m,'home')||'主隊',away=m=>teamName(m,'away')||'客隊';
+    const name=m=>home(m)+' 對 '+away(m);
+    const records=matches.filter(m=>m&&m.id!=null&&id(m)&&m.ags?.source==='HKJC'&&m.ags.market==='AGS'&&
+      Array.isArray(m.ags.offers)&&m.ags.offers.length&&finite(instant(m.kickoff))&&pending(m));
+    const ids=frequency(records.map(id));
+    const games=records.filter(m=>ids.get(id(m))===1).sort((a,b)=>instant(a.kickoff)-instant(b.kickoff));
+    root.innerHTML=shell;
+    const get=selector=>root.querySelector(selector),control=key=>get('[data-ags="'+key+'"]');
+    const list=get('.ags-list'),overview=get('.ags-overview'),pager=get('.ags-pages'),notes=get('.ags-notes details');
+    const fixture=control('fixture'),model=control('model'),team=control('team'),order=control('order');
+    const filter=control('filter'),search=control('search');
+    const history=archive(get('.ags-history'),forward,saved);
+    const controls=[fixture,model,team,order,filter];
+    const setFixture=key=>{
+      const chosen=String(key??'');
+      fixture.innerHTML=option('','全部場次')+games.map(m=>option(id(m),
+        [m.front_id,stamp(m.kickoff).slice(5),name(m)].filter(Boolean).join(' · '))).join('')+
+        (chosen&&!games.some(m=>id(m)===chosen)?option(chosen,'所選場次暫無報價'):'');
+      fixture.value=chosen;
+    };
+    setFixture(saved.fixture);
+    for (const el of controls) {
+      const v=saved[el.dataset.ags];
+      if ([...el.options].some(o=>o.value===v)) el.value=v;
+      el.onchange=()=>{page=0;draw();};
+    }
+    notes.open=!!saved.notesOpen;
+    search.value=typeof saved.search==='string'?saved.search.slice(0,80):'';
+    search.oninput=()=>{page=0;draw();};
+    let page=count(saved.page)?saved.page:0;
+    let last=0,next=0,drawn=false;
+    const expanded=()=>drawn?[...list.querySelectorAll('details[open]')].map(n=>n.dataset.player):
+      Array.isArray(saved.expanded)?saved.expanded:[];
+    function draw() {
+      const now=Date.now(),version=model.value,rows=[],names=normalize(search.value);
+      const details=new Set(expanded());
+      let skipped=0,available=false;
+      next=Infinity;
+      last=now;
+      drawn=true;
+      for (const m of games) {
+        const scoped=!fixture.value||id(m)===fixture.value;
+        const valid=pending(m)&&!stale(m);
+        const c=valid&&clock(m,now);
+        if (!c) {
+          if (scoped) skipped++;
+          continue;
+        }
+        next=Math.min(next,c.stop,c.evidence?c.until:Infinity);
+        if (!available&&c.evidence) available=pool(m,'F35',now).some(t=>t.sport||t.odds);
+        if (!scoped) continue;
+        for(const row of pool(m,version,now)) {
+          if (team.value!=='all'&&row.o.side!==team.value) continue;
+          if (names&&!normalize([row.o.name_en,row.o.name_ch,row.o.side==='H'?home(m):away(m)].join(' ')).includes(names)) continue;
+          rows.push(row);
+        }
+      }
+      const newer=model.querySelector('option[value="F35"]');
+      newer.disabled=!available;
+      newer.textContent=available?'F35 · 個人入球':'F35 · 暫無估算';
+      const estimated=r=>!!(r.odds||r.sport);
+      const shown=rows.filter(r=>({all:true,estimated:estimated(r),raw:!estimated(r),starter:r.starter,
+        both:r.pass,odds:r.odds?.pass,sport:r.sport?.pass,paired:r.both,missing:!r.both})[filter.value]);
+      // Keep every valid unmodelled quote. Stable ties retain kickoff and source order.
+      const rank=r=>order.value==='estimated'?Number(estimated(r)):order.value==='price'?-r.o.price:order.value==='min'?
+        (r.both?Math.min(r.odds.ev,r.sport.ev):-Infinity):(r[order.value]?.ev??-Infinity);
+      if (order.value!=='date') shown.sort((a,b)=>rank(b)-rank(a));
+      const pages=Math.ceil(shown.length/pageSize);
+      page=Math.max(0,Math.min(page,pages-1));
+      const how=fn=>num(rows.filter(fn).length);
+      overview.innerHTML='<div><strong>'+num(new Set(rows.map(t=>id(t.m))).size)+'</strong> 場 · <strong>'+num(rows.length)+
+        '</strong> 項有效報價 · '+how(t=>t.starter)+' 人已確認正選</div><div>'+esc(version)+
+        ' 有估算 '+how(estimated)+' · 純報價 '+how(t=>!estimated(t))+' · 雙線齊備 '+how(t=>t.both)+
+        ' · 雙線同選 '+how(t=>t.pass)+' · 僅有賠率達標 '+how(t=>t.odds?.pass&&!t.sport?.pass)+
+        ' · 僅無賠率達標 '+how(t=>t.sport?.pass&&!t.odds?.pass)+'</div>'+
+        (skipped?'<div>已隱藏 '+num(skipped)+' 場失效或未核實的報價。</div>':'')+
+        '<div>篩選後顯示 <strong>'+num(shown.length)+'</strong> 項</div>';
+      const slice=shown.slice(page*pageSize,(page+1)*pageSize);
+      let previous=null;
+      list.innerHTML=slice.map(row=>{
+        const {m,o}=row;
+        const heading=previous&&previous.m===m&&previous.o.side===o.side?'':'<div class="ags-club">'+
+          '<span><b>'+(o.side==='H'?'主隊':'客隊')+'</b> '+esc(o.side==='H'?home(m):away(m))+'</span>'+
+          '<span>'+esc(m.front_id)+' · '+format(m.kickoff)+' HKT</span>'+
+          '<button type="button" class="text" data-game="'+esc(id(m))+'">'+esc(name(m))+' ↗</button></div>';
+        previous=row;
+        return heading+card(row,format,details.has(row.key));
+      }).join('')||'<p class="blank">'+(rows.length||search.value||team.value!=='all'?
+        '沒有符合篩選的球員。可調整場次、球隊或關鍵字。':'暫無有效的球員入球報價。')+'</p>';
+      pager.hidden=pages<=1;
+      pager.querySelector('span').textContent=(page+1)+' / '+pages+'　共 '+shown.length+' 項';
+      control('prev').disabled=page===0;
+      control('next').disabled=page+1>=pages;
+    }
+    for (const [key,shift] of [['prev',-1],['next',1]]) control(key).onclick=()=>{
+      page+=shift;draw();root.scrollIntoView({block:'start'});
+    };
+    list.onclick=event=>{
+      const b=event.target.closest('button[data-game]');
+      if (!b) return;
+      const m=games.find(x=>id(x)===b.dataset.game);
+      if(m&&pending(m)&&!stale(m)&&clock(m,Date.now())) open(m.id);
+      else draw();
+    };
+    return {
+      draw,
+      select(matchId) {
+        setFixture(matchId);
+        team.value='all';order.value='estimated';filter.value='all';search.value='';page=0;
+        draw();
+      },
+      check(){if (Date.now()>=next||Date.now()<last) draw();},
+      save(){return {...history(),page,notesOpen:notes.open,expanded:expanded(),search:search.value,
+        ...Object.fromEntries(controls.map(el=>[el.dataset.ags,el.value]))};}
+    };
+  }
+  global.PitchScorers=create;
+  if (typeof module==='object'&&module.exports) module.exports={stats,clock,pool};
+})(typeof window==='undefined'?globalThis:window);
+
+;
 // AC1 only reads the published paper ledger. There is no link to the private bet builder.
 (() => {
   'use strict';

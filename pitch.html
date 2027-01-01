@@ -8,13 +8,13 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=17">
-  <link rel="stylesheet" href="./pitch.css?v=17">
-  <script defer src="./pitch-panels.js?v=17"></script>
-  <script defer src="./pitch-gaps.js?v=17"></script>
-  <script defer src="./pitch-tickets.js?v=17"></script>
-  <script defer src="./pitch-ui.js?v=17"></script>
-  <script defer src="./pitch-bridge.js?v=17"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=18">
+  <link rel="stylesheet" href="./pitch.css?v=18">
+  <script defer src="./pitch-panels.js?v=18"></script>
+  <script defer src="./pitch-gaps.js?v=18"></script>
+  <script defer src="./pitch-tickets.js?v=18"></script>
+  <script defer src="./pitch-ui.js?v=18"></script>
+  <script defer src="./pitch-bridge.js?v=18"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -62,6 +62,7 @@
           <button data-offer="all" aria-pressed="false">全部盤口</button>
           <button data-offer="same" aria-pressed="false">同場過關</button>
           <button data-offer="multi" aria-pressed="false">多場過關</button>
+          <button data-offer="scorers" aria-pressed="false">球員入球</button>
         </div>
         <button class="outline" type="button" id="nearest">最近開賽</button>
       </div>
@@ -134,6 +135,7 @@
           <div id="sg-results" role="status"></div>
         </details>
       </section>
+      <section id="scorers" aria-label="球員入球賽前估算" hidden></section>
       <section id="multi-game" aria-label="自選多場過關" hidden>
         <div id="builder"></div>
         <a class="text" href="#acc-review">查看每日預設組合核算 ↓</a>
@@ -213,6 +215,7 @@
             <div id="game-links">
               <button id="all-lines" type="button" class="text" hidden>本場全部盤口 ↗</button>
               <button id="see-same" type="button" class="text" hidden>同場過關 ↗</button>
+              <button id="see-scorers" type="button" class="text" hidden>球員入球 ↗</button>
               <button id="add-multi" type="button" class="text" hidden>＋ 多場過關</button>
             </div>
           </div>

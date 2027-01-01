@@ -999,6 +999,96 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
       f.render()+intro+body+note('沒有馬會歷史可售及報價證據，不計 ROI。'+(finite(r.dashboard_rows)?'逐場評分 '+count(r.dashboard_rows)+' 行，含重複賽事。':''))+'</details>';
   }
 
+  const scorerModels={fixed:'F26 固定分配',learned:'F26 學習分配',availability:'F27 出勤與分鐘',deep:'F27 完整',f35:'F35 個人入球'};
+  const scorerGroups={rank1_2:'隊內第 1–2 名',rank3_6:'隊內第 3–6 名',rank7plus:'隊內第 7 名起',
+    low_appearance:'預計出勤 < 50%',high_appearance:'預計出勤 ≥ 50%'};
+  const scorerTasks={active_nll:'上陣後入球',appearance_nll:'有正分鐘',nll:'三態結果'};
+  function active35(title,entries) {
+    return table(title,['比較組別','有正分鐘人次','可評場次','F27 NLL','F35 NLL','NLL 差','差值 95% 區間'],
+      entries.filter(([,x])=>x?.fixtures).map(([label,x])=>{
+        const p=x.paired?.deep?.active_nll;
+        return [label,count(x.active),count(p?.fixtures),precision(x.deep?.active_nll),precision(x.f35?.active_nll),
+          precision(p?.delta,true),interval(p?.ci,precision)];
+      }));
+  }
+  function known35(track) {
+    const contrast=track.xi_minus_early?.f35;
+    const rows=Object.entries(scorerTasks).flatMap(([k,title])=>{
+      const p=contrast?.[k];
+      return p?[[title,count(p.fixtures),count(p.days),precision(p.delta,true),interval(p.ci,precision)]]:[];
+    });
+    return note('回顧情境採用兩隊實際正選各 11 人，沒有公告時間，不能當作賽前封存。沿用早段候選、傷停及同線比分分布。下表為各情境的 F35 減 F27。')+
+      active35('F35 兩個情境各自比較 F27',[['早段 · 未知正選',track.early.common],['回顧 · 已知正選',track.xi_retrospective.common]])+
+      '<h3>只比較 F35 · 已知正選減早段</h3>'+
+      note('以下另取兩個情境都能核對的同場同人。三態分為有入球、有正分鐘但未入球、未錄正分鐘。')+
+      table('F35 已知正選與早段的同人配對',['預測任務','共同場次','比賽日','NLL 差','差值 95% 區間'],rows);
+  }
+  function methods35(x,metric) {
+    const active=metric==='active_nll';
+    const rows=Object.entries(scorerModels).filter(([k])=>x[k]).map(([k,label])=>{
+      const m=x[k], p=x.paired?.[k]?.[metric];
+      const est=active?m.active_estimate:metric==='appearance_nll'?m.no_positive_minutes:m.win;
+      const hit=active?m.active_hit:metric==='appearance_nll'?m.unseen:m.hit;
+      return [label,precision(m[metric]),pct(est),pct(hit),gap(difference(est,hit)),precision(p?.delta,true),interval(p?.ci,precision)];
+    });
+    const event=active?'正分鐘者入球':metric==='appearance_nll'?'未錄正分鐘':'無條件入球';
+    return note('五種方法均用同場同人。機率及偏差欄看「'+event+'」，偏差為預測減實際。NLL 差為 F35 減該行方法。'+
+      (metric==='nll'?'三態包括入球、有正分鐘但無入球、未錄正分鐘。':''))+
+      table('F35 共同樣本模型對照',['方法','NLL','平均預測','實際比例','偏差','NLL 差','差值 95% 區間'],rows,scorerModels.f35);
+  }
+  function individual35(r,s) {
+    if (r?.version!=='ags-1' || r.status!=='exploration_after_f26_f27') return '';
+    const lines=Object.entries(lineNames).filter(([k])=>finite(r.summary?.[k]?.early?.common?.paired?.deep?.active_nll?.delta));
+    if (!lines.length) return '';
+    const f=filters();
+    const views=[['main','早段主比較'],['groups','球季及候選分組'],['methods','五種模型比較'],['sample','樣本及校準']];
+    const xi=lines.filter(([k])=>r.summary[k].xi_retrospective?.common?.fixtures && r.summary[k].xi_minus_early?.f35);
+    if (xi.length) views.splice(1,0,['xi','回顧已知正選']);
+    const view=f.add(s,'agsStudy','分析',views);
+    const line=f.add(s,'agsStudyLine','預測線',view==='xi'?xi:lines);
+    const track=r.summary[line];
+    const horizons=[['early','早段 · 未知正選']];
+    if (xi.some(([k])=>k===line)) horizons.push(['xi_retrospective','回顧 · 已知正選']);
+    const phase=['methods','groups'].includes(view)?f.add(s,'agsStudyTime','情境',horizons):'early';
+    const sample=track[phase], x=sample.common, baseline=sample.all;
+    const early=phase==='early';
+    const intro='<div class="football-studies card fs35"><details id="fs35-review"><summary>F35 · 任何時間入球球員 <span class="count">英超 · 單人研究</span></summary>'+
+      note('解封後探索 · 2024/25 及 2025/26。只評估一名球員法定時間內至少入一球的機率，同場過關另見 F26、F27。無同期馬會 AGS 售價及退款紀錄，不計 ROI。');
+    let body;
+    if (view==='main') {
+      const top=x.groups?.rank1_2?.paired?.deep?.active_nll;
+      const tip=top?.delta>0 && x.paired.deep.active_nll.delta<0?
+        '整體 NLL 下降，但每隊預先排名首兩名的 NLL 差為 '+precision(top.delta,true)+'，未見同樣改善。':'';
+      body=note('早段未知正選。主比較只看 FPL 錄得正分鐘的球員，核對上陣後入球機率。')+
+        active35('F35 早段主比較',lines.map(([k,label])=>[label+'線',r.summary[k].early.common]))+
+        '<h3>'+esc(lineNames[line])+'線 · 候選人次</h3>'+
+        cards([['全部候選人次',count(baseline.players)],['補充資料不足',count(difference(baseline.players,x.players))],
+          ['共同比較人次',count(x.players)],['其中未錄正分鐘',count(difference(x.players,x.active))]])+(tip?note(tip):'')+
+        note('F35 在 F27 出勤估計上加入同季同隊較早的 FPL 進攻威脅、創造力及撲救紀錄。每線沿用自己的 F1 分段入球分布。未錄正分鐘可能包括補時上陣，不能推斷官方退款。');
+    } else if (view==='xi') body=known35(track);
+    else if (view==='groups') {
+      const years=Object.entries(x.seasons||{}).map(([y,m])=>[season(y),m]);
+      const groups=Object.entries(scorerGroups).map(([k,title])=>[title,x.groups?.[k]]);
+      body=note('只看有正分鐘者。按隊內 F26 預計分鐘與入球權重固定排序。出勤分組另用 F26 賽前出勤率，各種分組重用同一批人次。')+
+        active35('F35 按球季及候選分組',[...years,...groups]);
+    } else if (view==='methods') {
+      const metric=f.add(s,'agsStudyTask','預測任務',Object.entries(scorerTasks));
+      body=methods35(x,metric);
+    } else {
+      const c=r.calibration;
+      const costs=(c?.grid||[]).map((v,i)=>[fmt(v,1),precision(c.nll?.[i]),v===c.scale?'選用':'—']);
+      body=cards([['完整候選場次',count(baseline.fixtures)],['共同場次',count(x.fixtures)],
+        ['缺個人補充紀錄',count(difference(baseline.players,x.players))+' 人次'],['該線欠比分預測',count(r.audit?.[line+'_missing'])+' 場']])+
+        note('英超同季最近八場曾上陣的候選中，F35 另要求同隊近六場的有效補充資料。原有四種模型保留全量結果，五種方法只在資料齊全的同人樣本比較。')+
+        note('2019/20 至 2022/23 擬合，2023/24 以 '+count(c?.fixtures)+' 場選擇修正幅度。表內為開發期條件分數，不能直接與測試期相減。')+
+        table('F35 開發期選擇',['修正倍數','正分鐘者 NLL','選擇'],costs,fmt(c?.scale,1))+
+        note('核對逐場評分 '+count(r.dashboard_rows)+' 行及逐人預測 '+count(r.player_rows)+' 行，包含重複賽事、不同模型及情境。');
+    }
+    return intro+f.render()+(early?'':note('已知正選為賽後回顧，沒有歷史公告時間，並非賽前封存。'))+body+
+      (view==='sample'?'':note((view==='methods'||view==='xi'?'':'NLL 差為 F35 減同線 F27 完整版。')+
+        '負數較好。每場等權，按比賽日重抽 1,000 次估算探索性 95% 區間，少於 30 日留空。'))+'</details></div>';
+  }
+
   function render(el,state) {
     const r = state.data || {};
     const pages = [];
@@ -1010,7 +1100,7 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (ready30(r.f30)) pages.push(['f30',corners30]);
     if (lines31(r.f31).length) pages.push(['f31',had31]);
     if (groups33(r.f33).length) pages.push(['f33',combinations33]);
-    const extra = cross32(r.f32,state.f32);
+    const extra = individual35(r.f35,state.f35)+cross32(r.f32,state.f32);
     if (!pages.length && !extra) {
       if (el.firstChild) el.replaceChildren();
       state.html = '';
@@ -1044,11 +1134,12 @@ window.PitchPriceAudit = function({$,data,isExtra,esc,pct,count,signed,finite,nu
     if (!el) return;
     let state = views.get(el);
     if (!state) {
-      state = {f23:{},f24:{},f25:{},f26:{},f27:{},f30:{},f31:{},f32:{},f33:{}};
+      state = {f23:{},f24:{},f25:{},f26:{},f27:{},f30:{},f31:{},f32:{},f33:{},f35:{}};
       views.set(el,state);
       el.addEventListener('change',e=>{
         if (!e.target.matches('select[data-fs]')) return;
-        state[e.target.closest('#fs32-review')?'f32':state.current][e.target.dataset.fs] = e.target.value;
+        const scope=e.target.closest('#fs32-review')?'f32':e.target.closest('#fs35-review')?'f35':state.current;
+        state[scope][e.target.dataset.fs] = e.target.value;
         render(el,state);
       });
       el.addEventListener('click',e=>{

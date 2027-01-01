@@ -83,7 +83,7 @@
     if (controller) memories.set(division,controller.state());
     let state=memories.get(target);
     const prior=memories.get(division);
-    if (changed && !request && ['same','multi'].includes(prior?.boardMode)) {
+    if (changed && !request && ['same','multi','scorers'].includes(prior?.boardMode)) {
       state={...state,boardMode:prior.boardMode};
     }
     if (request?.reset) state=undefined;
@@ -403,6 +403,7 @@
       if (Date.now()>=nextKickoff) { reload(); return; }
       gaps.refresh();
       if (boardMode==='same') same.check();
+      if (boardMode==='scorers') scorers.check();
       if (data.matches.some((m,i)=>eligibility[i]!==ready(m,liveId) || disabled[i]!==inputState(m) ||
           minutesValidity[i]!==staleMinutes(m))) {
         reload();
@@ -517,6 +518,7 @@
       $('market').innerHTML = values(keys,k=>k==='HDC' ? '讓球 · 主 '+handicap(m.asian.line) : marketName(k));
       $('all-lines').hidden=!pending(m);
       $('see-same').hidden=!pending(m)||!m.same_game?.offers?.length;
+      $('see-scorers').hidden=!pending(m)||!m.ags?.offers?.length;
       $('add-multi').hidden=!pending(m)||!hasQuote(m)||stale(m);
       const quick = cornerVersion(liveId)?keys.slice(0,5):limited || (liveId==='F20'?['HAD','HDC','HIL:2.5','CRS','CHL:10.5','FOUL:24.5']:
         liveId==='F17'||rotationModel(liveId)?['HAD','HDC','HIL:2.5','CRS','TTG','OOE','BTTS']:
@@ -1033,20 +1035,25 @@
       $('board-note').textContent=(best?'按選定玩法比較每場最高預計淨 ROI。兩線同選按較低值，任一線按較高值。高賠率對機率誤差尤其敏感。':'馬會實價取自各場有效快照，無報價不以模型補值。')+ticketNote;
       showBoardPage();
     }
-    const same=window.PitchSameGame.create(matches,id=>{
-      const index=matches.findIndex(m=>String(m.id)===id);
-      if (index<0 || !pending(matches[index])) {same.draw();return;}
+    function openFromMarket(id) {
+      const index=matches.findIndex(m=>String(m.id)===String(id));
+      if (index<0 || !pending(matches[index])) {switchBoard(boardMode);return;}
       $('league').value=availability.value=$('search').value='';
       phase='all';active=index;market='HAD';showAll=true;
       switchBoard('match');renderList();renderMatch();
       $('detail').scrollIntoView({block:'start'});
-    },saved?.same,(data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target));
+    }
+    const same=window.PitchSameGame.create(matches,openFromMarket,saved?.same,
+      (data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target));
+    const scorers=window.PitchScorers({root:$('scorers'),matches,pending,stale,hkTime,teamName,
+      forward:combined||target==='main'?data.forward?.ags||[]:[],open:openFromMarket},saved?.scorers);
     function switchBoard(mode,scroll=false,initial=false) {
       boardMode=$('offers').hidden?'match':mode;
       const match=boardMode==='match';
       const board=boardMode==='best'||boardMode==='all';
       $('live-board').hidden=!board;
       $('same-game').hidden=boardMode!=='same';
+      $('scorers').hidden=boardMode!=='scorers';
       $('multi-game').hidden=boardMode!=='multi';
       if (!initial||!location.hash||['#offers','#matches'].includes(location.hash)) {
         for (const link of document.querySelectorAll('nav a')) link.setAttribute('aria-current',link.hash===(match?'#matches':'#offers')?'page':'false');
@@ -1056,6 +1063,7 @@
       if (board) drawBoard();
       else { $('board-rows').replaceChildren(); boardRows=[];visibleRows=[]; }
       if (boardMode==='same') same.draw();
+      if (boardMode==='scorers') scorers.draw();
       if (boardMode==='multi') builder?.refresh();
       if (scroll) $('offers').scrollIntoView({block:'start'});
     }
@@ -1076,6 +1084,10 @@
     $('see-same').onclick=()=>{
       same.select(matches[active]?.id);
       switchBoard('same',true);
+    };
+    $('see-scorers').onclick=()=>{
+      scorers.select(matches[active]?.id);
+      switchBoard('scorers',true);
     };
     $('add-multi').onclick=()=>{
       builder?.add(matches[active]?.id);
@@ -1337,7 +1349,8 @@
     function state() {
       const controls = Object.fromEntries([...document.querySelectorAll('#study select')].map(el=>[el.id,el.value]));
       if (!controls['live-version']) controls['live-version']=liveId;
-      return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,same:same.state(),controls,sortBy,search:$('search').value};
+      return {match:matches[active]?.id,market,phase,showResult,showAll,pricesView,ticketView,boardMode,boardPage,
+        same:same.state(),scorers:scorers.save(),controls,sortBy,search:$('search').value};
     }
     return {state,checkQuotes};
   }
