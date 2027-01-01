@@ -8,12 +8,12 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>PaceLab · 足球雙線研究</title>
-  <link rel="stylesheet" href="./pitch-base.css?v=11">
-  <link rel="stylesheet" href="./pitch.css?v=11">
-  <script defer src="./pitch-panels.js?v=11"></script>
-  <script defer src="./pitch-gaps.js?v=11"></script>
-  <script defer src="./pitch-ui.js?v=11"></script>
-  <script defer src="./pitch-bridge.js?v=11"></script>
+  <link rel="stylesheet" href="./pitch-base.css?v=12">
+  <link rel="stylesheet" href="./pitch.css?v=12">
+  <script defer src="./pitch-panels.js?v=12"></script>
+  <script defer src="./pitch-gaps.js?v=12"></script>
+  <script defer src="./pitch-ui.js?v=12"></script>
+  <script defer src="./pitch-bridge.js?v=12"></script>
 </head>
 <body>
   <header><div class="wrap topbar">
@@ -96,7 +96,10 @@
             <select id="sg-filter" aria-label="同場過關篩選">
               <option value="all">所有組合</option>
               <option value="both">雙線候選</option>
+              <option value="odds">有賠率線達標</option>
+              <option value="sport">無賠率線達標</option>
               <option value="priced">有完整雙線</option>
+              <option value="player">球員入球</option>
               <option value="two">兩關</option>
               <option value="three">三關</option>
               <option value="missing">缺少預測</option>
@@ -116,8 +119,19 @@
           <button class="outline" id="sg-prev">上一頁</button><span id="sg-page"></span><button class="outline" id="sg-next">下一頁</button>
         </div>
         <p class="table-note">只供賽前單場試算，不能加入多場過關。任一關獲退款，整組退款。預計 ROI 假設比賽正常完成且票價不變，實際派彩以馬會確認為準。</p>
+        <details id="sg-archive">
+          <summary>賽前封存與賽後核算</summary>
+          <div class="actions">
+            <select id="sg-version" aria-label="同場過關核算模型"></select>
+            <select id="sg-window" aria-label="同場過關預測時點"></select>
+          </div>
+          <div id="sg-results" role="status"></div>
+        </details>
       </section>
-      <section id="multi-game" aria-label="自選多場過關" hidden><div id="builder"></div></section>
+      <section id="multi-game" aria-label="自選多場過關" hidden>
+        <div id="builder"></div>
+        <a class="text" href="#acc-review">查看每日預設組合核算 ↓</a>
+      </section>
       <div id="matches">
         <aside class="card" aria-label="選擇賽事">
           <div class="panel-head"><h2>賽事 <small id="count"></small></h2><select id="league" aria-label="篩選聯賽"></select></div>
@@ -255,7 +269,7 @@
       </section>
       <section id="ideas" class="card">
         <div class="panel-head">
-          <h2>試算候選 <small id="idea-version"></small></h2>
+          <h2>單場試算候選 <small id="idea-version"></small></h2>
           <div class="actions">
             <select id="scope" aria-label="候選範圍">
               <option value="live">賽前有效快照</option>
@@ -342,6 +356,8 @@
           </details>
         </section>
       </section>
+      <section id="acc-review" aria-label="預設多場過關前瞻核算" hidden></section>
+      <div id="football-studies"></div>
       <section id="research" class="card" aria-label="模型回測">
         <div class="panel-head">
           <h2>模型回測</h2>

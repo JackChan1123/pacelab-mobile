@@ -126,6 +126,8 @@
       builder=window.PitchBuilder.mount($('builder'),raw,{onRefresh:()=>$('reload').click()});
     }
     controller=mount({...raw,matches:selected,forward},subset,state,isExtra,!$('competition').hidden,target,nextKickoff);
+    window.PitchAccReview?.create($('acc-review'),raw.forward?.accumulator);
+    window.PitchStudies?.mount($('football-studies'),updated||{});
     division=target;
     const added = versions.filter(v=>v.metrics?.length && !study?.versions?.some(old=>old.id===v.id && old.metrics?.length));
     const extendedReports=versions.filter(v=>v.next?.metrics?.length && !study?.versions?.some(old=>old.id===v.id && old.next?.metrics?.length));
@@ -937,7 +939,7 @@
       phase='all';active=index;market='HAD';showAll=true;
       switchBoard('match');renderList();renderMatch();
       $('detail').scrollIntoView({block:'start'});
-    },saved?.same);
+    },saved?.same,(data.forward?.same_game||[]).filter(r=>combined||versionGroup(r.model.split('-').at(-1))===target));
     function switchBoard(mode,scroll=false,initial=false) {
       boardMode=$('offers').hidden?'match':mode;
       const match=boardMode==='match';
